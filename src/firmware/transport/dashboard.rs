@@ -30,11 +30,14 @@ fn lock_client() -> std::sync::MutexGuard<'static, DashboardClient> {
 }
 
 /// Marks the start of a new authenticated device-control session and publishes GUI state.
-pub(super) fn session_started() {
+pub(super) fn session_started(server_supports_dashboard: bool) {
     let now_ms = platform::uptime_ms();
     {
         let mut client = lock_client();
-        client.session_started(now_ms);
+        client.session_started(now_ms, server_supports_dashboard);
+    }
+    if !server_supports_dashboard {
+        platform::log_msg("dashboard disabled: server lacks dashboard capability");
     }
     publish_if_changed();
 }
@@ -109,18 +112,31 @@ pub(super) fn handle_frame(inbound: &Envelope, frame_len: usize) {
 
 /// Records a dashboard subscription protocol rejection without disturbing command handling.
 pub(super) fn handle_protocol_error(code: &str) {
-    let diagnostic = match code {
-        "rate_limited" => "rate_limited",
-        "invalid_payload" => "invalid_payload",
+    let (diagnostic, unsupported): (&'static str, bool) = match code {
+        "rate_limited" => ("rate_limited", false),
+        "invalid_payload" => ("invalid_payload", false),
+        // Legacy RockServer without DASH-02 answers unknown message types with
+        // `invalid_message`; stop subscribing for this session instead of reconnecting.
+        "invalid_message" | "unsupported_message" | "unknown_message" => {
+            ("unsupported_server", true)
+        }
         _ => return,
     };
     let now_ms = platform::uptime_ms();
     let handled = {
         let mut client = lock_client();
-        client.on_subscribe_error(now_ms, diagnostic)
+        if unsupported {
+            client.on_subscribe_unsupported(diagnostic)
+        } else {
+            client.on_subscribe_error(now_ms, diagnostic)
+        }
     };
     if handled {
-        platform::log_msg(&format!("dashboard subscribe rejected: {diagnostic}"));
+        if unsupported {
+            platform::log_msg("dashboard unsupported by server; subscription stopped");
+        } else {
+            platform::log_msg(&format!("dashboard subscribe rejected: {diagnostic}"));
+        }
         publish_if_changed();
     }
 }

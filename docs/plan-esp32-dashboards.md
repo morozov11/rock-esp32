@@ -1,6 +1,6 @@
 # ESP32 dashboard screens: Weather, PC, Home - implementation plan
 
-Status: planned, not started.
+Status: DASH-00..DASH-08 implemented in the working tree (uncommitted); DASH-09 pending.
 Date: 2026-12-18.
 Repositories: `rock-esp32` (device GUI/data/transport) and `rockserver` (aggregation, permissions, device data API).
 Related roadmap items: DC-018 (implemented display surface), DC-020/DC-022 (sensor end-to-end and HA entities), DC-030 (weather provider/presentation), DC-036 (async timer/weather E2E).
@@ -33,6 +33,7 @@ Hard constraint: the ESP32 talks only to RockServer. It never connects to Home A
 3. **Home tab data:** combine HA and Yandex Smart Home sensors, but every item must carry its source so the user can see what came from where. Do not silently merge values without source attribution.
 4. **Return to Radio:** manual only. Do not automatically return to Radio after idle; the user returns to the Radio tab explicitly.
 5. **Order of work:** implement the tab bar/shell first, then connect data and fill the Weather/PC/Home screens.
+6. **Remote/voice sensor presentation (DASH-08):** `display.show_view(sensor_grid)` and the typed voice intent `show_sensors` / “покажи датчики” switch the device to the existing **Home** tab (`ROCK_GUI_TAB_HOME` / `VIEW_HOME`) and use the same DASH-03/07 dashboard snapshot and Home screen. No separate temporary view or legacy sensor-grid overlay is maintained. Because tabs are persistent and returning to Radio is manual, “closing a temporary view restores the previous tab/player state” is not applicable; the user returns to another tab manually.
 
 ## Home Assistant inventory on alex-center (observed 2026-12-18)
 
@@ -59,7 +60,7 @@ Home Assistant runs in the `homeassistant` Docker container on `alex-center`; co
 - Home data: a bounded combined list of approved HA sensors and RockServer-side Yandex Smart Home sensors. Each item must expose an explicit source (`home_assistant` or `yandex_smart_home`) plus a human-readable source label; preserve source attribution after merging and deduplication.
 - Card limits: at most 8 cards per tab, 128 characters per title/label, bounded numeric formatting and units. Larger lists require scrolling or server-side selection, not an unbounded payload.
 - Refresh: server-pushed snapshot updates over the existing authenticated device channel when available, plus a periodic resync (for example every 60 seconds) and explicit `updated_at`/freshness per section. A plain bounded polling endpoint is an acceptable fallback for the first integration.
-- Remote presentation: existing `display.show_view(sensor_grid)` and the voice command `покажи датчики` switch to the `Home` tab or show the same Home data as an explicit temporary view; do not maintain a second divergent dashboard implementation.
+- Remote presentation: existing `display.show_view(sensor_grid)` and the voice command `покажи датчики` (`show_sensors`) switch to the `Home` tab and use the same Home dashboard data/presentation flow; no separate temporary view or divergent dashboard implementation is maintained.
 - Swipe navigation is deferred; the first version must be fully usable through visible tabs.
 
 ## Work breakdown
@@ -239,6 +240,10 @@ Acceptance:
 
 ### DASH-08 - Remote presentation and voice compatibility
 
+Status: implemented in the working tree (2026-12-18; uncommitted), verification below.
+
+Decision: `display.show_view(view="sensor_grid")` and `show_sensors` / “покажи датчики” switch to the existing Home tab (`ROCK_GUI_TAB_HOME` / `VIEW_HOME`) and render the dashboard-model Home screen from DASH-07. The legacy overlay `rock_ui_show_sensor_grid` is retained only for ABI/legacy callers and is not used by this scenario. The temporary-view option was rejected: tabs are persistent, return to Radio is manual, and there is no temporary view to close, so restoring a previous tab on close is not applicable.
+
 Deliverables:
 
 - Map `display.show_view(sensor_grid)` and the voice intent `show_sensors` / “покажи датчики” to the same Home data/presentation flow.
@@ -250,7 +255,13 @@ Acceptance:
 
 - A voice/remote “show sensors” request produces visible sensor data regardless of the currently open tab.
 - Replaying the same presentation does not redraw or advance state.
-- `text` and `now_playing` behavior is unchanged; closing a temporary view restores the previous tab and player state.
+- `text` and `now_playing` behavior is unchanged. There is no temporary view under the chosen Home-tab design, so closing-view restoration is not applicable and tab return stays manual.
+
+Implementation notes:
+
+- Device: `DisplayView::SensorGrid` still validates the bounded compatibility payload (title, ≤8 cards, 128-char strings, freshness/quality enums) and keeps it in `DisplayState` for equality/idempotency, but `presentation::render` now calls `rock_gui_show_home()` instead of `rock_ui_show_sensor_grid`. `DisplayState::apply_for_presentation` separates state change from render decision: a changed view updates `DisplayState`/revision and publishes a snapshot; an identical `sensor_grid` replay leaves `DisplayState`/revision untouched and publishes nothing, yet still calls the idempotent `presentation::render` so Home becomes visible again from any manually selected tab (Radio/Catalog/Weather/PC). `rock_gui_show_home()` checks `gui_active_view() != VIEW_HOME` before calling `gui_switch_tab(ROCK_GUI_TAB_HOME)`, so active Home is a no-op without redraw. Identical `text` (`display.show_text`) and `now_playing` replays stay pure no-ops and their render paths are unchanged. The C tab switch is covered by the ESP-IDF build and left for DASH-09 hardware/serial verification; the Rust render-decision logic is covered by host tests.
+- Device capability list remains `["text","now_playing","sensor_grid"]` with the same `max_items: 8` and `max_text_length: 128`; only the UI semantics of `sensor_grid` change, preserving existing clients and fixtures.
+- Server: `UserIntent::ShowSensors` still resolves to the bounded `display.show_view(view="sensor_grid")` compatibility presentation (bounded cards from local readable sensors when present). Dashboard-capable devices that advertise `display.presentation`/`sensor_grid` without local manifest sensor entities also resolve, producing a valid empty `items` list; the ESP32 then opens Home and renders the authoritative dashboard snapshot. `show_sensors` was added to the structured voice command vocabulary (`VoiceCommandPayload`/result/voice-device result), deterministic Russian/English phrase recognition (`покажи датчики`/`show sensors`), device voice intent mapping, and the LLM interpreter's deterministic safety path; `display.show_view` for existing scenarios is unchanged.
 
 ### DASH-09 - Verification, hardware acceptance, and release
 
@@ -298,11 +309,12 @@ Acceptance:
 - [x] Home tab: combines HA and Yandex sensors with required per-item source attribution.
 - [x] Order: tabs/shell first (DASH-04), then data and screen content.
 - [x] Swipe navigation: deferred; tabs first.
-- [x] Refresh transport: push over the existing device channel via `dashboard.subscribe` with `if_none_match`, plus the server's 60 s periodic resync; the bounded HTTP `If-None-Match`/304 endpoint remains a server fallback (DASH-03 subscribes over the existing authenticated control WebSocket).
-- [ ] Confirm whether `display.show_view(sensor_grid)` switches to the Home tab or opens a temporary view.
+- [x] Refresh transport: push over the existing device channel via `dashboard.subscribe` with `if_none_match`, plus the server's 60 s periodic resync; the bounded HTTP `If-None-Match`/304 endpoint remains a server fallback (DASH-03 subscribes over the existing authenticated control WebSocket only when `protocol.welcome` advertises server capability `dashboard`, so legacy servers are never sent an unknown message that closes the socket).
+- [x] Confirm whether `display.show_view(sensor_grid)` switches to the Home tab or opens a temporary view: it switches to the Home tab (`ROCK_GUI_TAB_HOME` / `VIEW_HOME`) and uses the DASH-07 Home flow; no temporary view is used, so closing-view restoration is not applicable and returning to Radio remains manual (DASH-08).
 
 ## Risks and mitigations
 
+- **Legacy server without DASH-02 (live finding 2026-12-18):** current production (`rockplatform.win`, E10 `6d6cd06`) does not know `dashboard.subscribe` and closes the control socket with `protocol.error` `invalid_message` / close 1007, which made DASH-03 firmware reconnect in a ~2-3 s loop and blink `RockServer` in the header. Fixed by advertising `capabilities: ["dashboard"]` in `protocol.welcome` on the dashboard-capable RockServer and subscribing only when that capability is present; without it the ESP32 stays connected with dashboard state `unavailable_server` (or `stale` for cached data). Dashboard delivery on production still requires deploying the DASH-01/02/08 server changes (including the capability field); the fixed firmware is safe against the old server in the meantime.
 - **HA bridge delivery is currently unhealthy:** the bridge repeatedly logs `disconnected; retrying` and the current RockServer allowlist reports zero sensors; earlier logs had forecast refresh failures. Mitigation: complete DASH-00A before Weather/PC/Home live acceptance and keep stale/unavailable states visible until fixed.
 - **GUI refactor regressions:** transport controls move out of Now Playing. Mitigation: land DASH-04 (tabs first) behind a clean view registry, keep golden screenshots and run existing Now Playing/Catalog checks after every step.
 - **Server data model churn:** browser endpoints may not be shaped for devices. Mitigation: freeze DTO in DASH-00 and reuse shared server services instead of copying endpoint logic.

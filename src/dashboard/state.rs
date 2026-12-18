@@ -139,6 +139,8 @@ pub struct DashboardClient {
     state: DashboardState,
     diagnostic: &'static str,
     connected: bool,
+    /// Whether the connected RockServer advertised dashboard delivery in `protocol.welcome`.
+    server_supported: bool,
     subscribed: bool,
     awaiting_first: bool,
     cache: Option<CachedDashboard>,
@@ -157,6 +159,7 @@ impl DashboardClient {
             state: DashboardState::Loading,
             diagnostic: "",
             connected: false,
+            server_supported: false,
             subscribed: false,
             awaiting_first: false,
             cache: None,
@@ -190,20 +193,34 @@ impl DashboardClient {
     }
 
     /// Begins a new authenticated device-control session.
-    pub fn session_started(&mut self, now_ms: u64) -> bool {
+    ///
+    /// `server_supported` comes from the server's `protocol.welcome` capabilities. A legacy
+    /// RockServer without dashboard delivery must not receive `dashboard.subscribe` because
+    /// older servers close the control socket with `invalid_message` (1007), causing a
+    /// reconnect loop and blinking link indicator. Such a session stays connected with an
+    /// explicit `unavailable_server` state (or `stale` when a cached snapshot exists) and
+    /// schedules no subscription attempts.
+    pub fn session_started(&mut self, now_ms: u64, server_supported: bool) -> bool {
         let was_connected = self.connected;
         self.connected = true;
+        self.server_supported = server_supported;
         self.subscribed = false;
         self.awaiting_first = false;
         self.subscribe_attempt = 0;
         self.next_subscribe_at_ms = now_ms;
         self.last_subscribe_sent_ms = 0;
-        let next_state = if self.cache.is_some() {
-            DashboardState::Stale
+        let (next_state, diagnostic) = if !server_supported {
+            if self.cache.is_some() {
+                (DashboardState::Stale, "unsupported_server")
+            } else {
+                (DashboardState::Unavailable, "unsupported_server")
+            }
+        } else if self.cache.is_some() {
+            (DashboardState::Stale, "")
         } else {
-            DashboardState::Loading
+            (DashboardState::Loading, "")
         };
-        let changed = self.transition(next_state, "");
+        let changed = self.transition(next_state, diagnostic);
         if !was_connected && !changed {
             self.bump_ui();
             return true;
@@ -221,7 +238,7 @@ impl DashboardClient {
 
     /// Advances deadlines and returns a subscription request when one is due.
     pub fn tick(&mut self, now_ms: u64) -> Option<DashboardSubscribe> {
-        if !self.connected {
+        if !self.connected || !self.server_supported {
             return None;
         }
         if self.state == DashboardState::Ready
@@ -265,6 +282,7 @@ impl DashboardClient {
                 cached.envelope.revision = envelope.revision;
             }
             self.last_confirmed_ms = now_ms;
+            self.server_supported = true;
             self.subscribed = true;
             self.awaiting_first = false;
             self.subscribe_attempt = 0;
@@ -279,6 +297,7 @@ impl DashboardClient {
             confirmed_at_ms: now_ms,
         });
         self.last_confirmed_ms = now_ms;
+        self.server_supported = true;
         self.subscribed = true;
         self.awaiting_first = false;
         self.subscribe_attempt = 0;
@@ -310,6 +329,7 @@ impl DashboardClient {
             cached.envelope.revision = revision;
         }
         self.last_confirmed_ms = now_ms;
+        self.server_supported = true;
         self.subscribed = true;
         self.awaiting_first = false;
         self.subscribe_attempt = 0;
@@ -339,6 +359,25 @@ impl DashboardClient {
         self.subscribed = false;
         self.awaiting_first = false;
         self.note_failure(now_ms, diagnostic);
+        true
+    }
+
+    /// Records that the server rejected `dashboard.subscribe` as an unknown/unsupported
+    /// message while the first response was outstanding. Dashboard delivery is disabled for
+    /// the session without scheduling another subscription or disturbing other commands.
+    pub fn on_subscribe_unsupported(&mut self, diagnostic: &'static str) -> bool {
+        if !self.connected || !self.awaiting_first {
+            return false;
+        }
+        self.server_supported = false;
+        self.subscribed = false;
+        self.awaiting_first = false;
+        let next = if self.cache.is_some() {
+            DashboardState::Stale
+        } else {
+            DashboardState::Unavailable
+        };
+        self.transition(next, diagnostic);
         true
     }
 

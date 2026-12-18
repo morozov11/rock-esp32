@@ -11,6 +11,15 @@
   view as `capability_not_supported`, reports the visible view state, emits
   accepted/succeeded lifecycle messages, and does not redraw or advance state
   for an identical presentation.
+- DASH-08 update: the advertised view list and bounds are unchanged, but
+  `sensor_grid` now switches to the native Home dashboard tab backed by the
+  DASH-03/07 model (`rock_gui_show_home`) instead of the legacy
+  `rock_ui_show_sensor_grid` overlay; the compatibility payload is still
+  validated and used for state idempotency. Identical state is not re-published
+  or re-revisioned; an identical `sensor_grid` replay still calls the
+  idempotent Home focus so it works from any manually selected tab, while
+  `rock_gui_show_home()` is a no-op when Home is already active. `text` and
+  `now_playing` replays keep their existing no-op behavior.
 - `main/display_bsp.c` renders the three views through LVGL v9 and registers a
   GT911 on I2C1 (GPIO7 SDA, GPIO8 SCL) with `esp_lvgl_port`.  Touch is solely a
   local LVGL pointer input: no browse, search, station, or audio protocol was

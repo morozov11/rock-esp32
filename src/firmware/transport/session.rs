@@ -57,7 +57,11 @@ pub(super) struct Session {
 }
 
 impl Session {
-    pub(super) fn new(token: String, frame: Vec<c_char>) -> Result<Self, ()> {
+    pub(super) fn new(
+        token: String,
+        frame: Vec<c_char>,
+        server_supports_dashboard: bool,
+    ) -> Result<Self, ()> {
         let mut s = Self {
             token,
             frame,
@@ -103,7 +107,7 @@ impl Session {
         platform::gui_start()?;
         update_link_indicator(true);
         s.update_gui();
-        super::dashboard::session_started();
+        super::dashboard::session_started(server_supports_dashboard);
         s.device_id = platform::identity_load().ok_or(())?.0;
         Ok(s)
     }

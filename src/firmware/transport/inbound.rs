@@ -70,7 +70,7 @@ impl Session {
             .get("body")
             .and_then(|b| b.get("name"))
             .and_then(Value::as_str);
-        if body_name == Some("display.set_view") {
+        if body_name.is_some_and(device_control::is_display_command_name) {
             return self.exec_display_command(&inbound, command_id);
         }
         let command = match device_control::player_command(&inbound) {
@@ -146,10 +146,11 @@ impl Session {
             &platform::now()?,
             &command.command_id,
         ))?;
-        if self.display.apply(command.view.clone()) {
-            if !crate::presentation::render(&command.view) {
-                return Err(());
-            }
+        let decision = self.display.apply_for_presentation(&command.view);
+        if decision.render && !crate::presentation::render(&command.view) {
+            return Err(());
+        }
+        if decision.changed {
             self.publish_state()?;
         }
         send(&device_control::command_succeeded(

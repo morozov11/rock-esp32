@@ -90,6 +90,19 @@ void rock_gui_switch_view(int view_index)
     lvgl_port_unlock();
 }
 
+bool rock_gui_show_home(void)
+{
+    if (!s_gui_active || !lvgl_port_lock(500)) return false;
+    if (s_screen && lv_screen_active() != s_screen) lv_screen_load(s_screen);
+    // No-op when Home is already the active view: do not even enter the tab
+    // switch path, avoiding any redraw or state change on replay.
+    if (gui_active_view() != VIEW_HOME) {
+        gui_switch_tab(ROCK_GUI_TAB_HOME);
+    }
+    lvgl_port_unlock();
+    return true;
+}
+
 void rock_gui_trigger(const char *action)
 {
     if (!action || !lvgl_port_lock(500)) return;

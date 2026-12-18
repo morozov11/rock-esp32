@@ -15,6 +15,23 @@ use crate::device_control::{self, Envelope, PROTOCOL_VERSION};
 
 /// Hard upper bound of one dashboard WebSocket frame (snapshot <= 16 KiB plus envelope headroom).
 pub const MAX_DASHBOARD_FRAME_BYTES: usize = 20_480;
+/// Server capability advertised in `protocol.welcome` when `dashboard.subscribe` is supported.
+pub const SERVER_CAPABILITY_DASHBOARD: &str = "dashboard";
+
+/// Returns true when a RockServer `protocol.welcome` payload advertises dashboard delivery.
+///
+/// Legacy servers omit `capabilities`; they reject `dashboard.subscribe` with
+/// `invalid_message` and close the control socket, so the device must not subscribe to them.
+pub fn server_supports_dashboard(welcome_payload: &Value) -> bool {
+    welcome_payload
+        .get("capabilities")
+        .and_then(Value::as_array)
+        .is_some_and(|capabilities| {
+            capabilities
+                .iter()
+                .any(|capability| capability.as_str() == Some(SERVER_CAPABILITY_DASHBOARD))
+        })
+}
 
 /// Parsed dashboard update delivered by the authenticated device-control socket.
 #[derive(Clone, Debug, PartialEq)]

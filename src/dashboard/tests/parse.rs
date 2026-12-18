@@ -3,7 +3,8 @@ use serde_json::{Value, json};
 use crate::dashboard::{
     DASHBOARD_VERSION, DashboardError, DashboardMessage, MAX_DASHBOARD_FRAME_BYTES,
     MAX_DASHBOARD_SNAPSHOT_BYTES, SectionStatus, SensorFreshness, SensorQuality, SensorSource,
-    parse_dashboard_frame, parse_device_snapshot, parse_snapshot, subscribe_message,
+    parse_dashboard_frame, parse_device_snapshot, parse_snapshot, server_supports_dashboard,
+    subscribe_message,
 };
 
 fn valid_snapshot() -> Value {
@@ -363,4 +364,19 @@ fn accepts_unavailable_empty_snapshot_and_max_unicode_label() {
         parse_snapshot(&serde_json::to_vec(&max_label).unwrap()),
         Err(DashboardError::Malformed("card.label"))
     );
+}
+
+#[test]
+fn welcome_capability_gates_dashboard_subscription_for_legacy_servers() {
+    assert!(!server_supports_dashboard(&json!({})));
+    assert!(!server_supports_dashboard(&json!({"capabilities": []})));
+    assert!(!server_supports_dashboard(
+        &json!({"capabilities": ["other"]})
+    ));
+    assert!(!server_supports_dashboard(
+        &json!({"capabilities": "dashboard"})
+    ));
+    assert!(server_supports_dashboard(
+        &json!({"capabilities": ["other", "dashboard"]})
+    ));
 }

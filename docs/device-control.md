@@ -66,6 +66,42 @@ and publishes `loading`/`ready`/`stale`/`unavailable`/`offline` state plus the
 bounded model to the GUI outside the LVGL task. No direct Home Assistant,
 Yandex Smart Home, weather, or PC endpoint is contacted by the device.
 
+Server capability negotiation: the device sends `dashboard.subscribe` only when
+the server's `protocol.welcome` payload advertises the optional v1 capability
+`capabilities: ["dashboard"]`. A legacy RockServer without the capability
+(current production before DASH-02 is deployed) answers unknown message types
+with `protocol.error` `invalid_message` and closes the socket with 1007, so the
+firmware stays connected and reports the dashboard state
+`unavailable_server` (or keeps a cached snapshot visible as `stale`) without
+subscribing or reconnecting. If a server that did advertise the capability
+rejects the first subscription with `invalid_message`/`unsupported_message`/
+`unknown_message`, the firmware stops subscribing for that session as a
+fallback; `rate_limited`/`invalid_payload` keep the existing bounded 5/15/30/60 s
+retry backoff.
+
+## Remote presentation and voice compatibility (DASH-08)
+
+The advertised remote presentation list remains `text`, `now_playing`,
+`sensor_grid` with the same bounds (`max_items: 8`, `max_text_length: 128`) for
+backwards compatibility. `display.show_view(view="sensor_grid")` still validates
+the bounded title/items payload (any items field stays part of the parsed view
+for equality/idempotency), but on this firmware it switches to the native Home
+dashboard tab (`ROCK_GUI_TAB_HOME` / `VIEW_HOME`) and renders the DASH-03/07
+dashboard model instead of calling the legacy `rock_ui_show_sensor_grid`
+overlay. `show_sensors` / «покажи датчики» resolves on RockServer to the same
+`display.show_view(sensor_grid)` command.
+
+Replaying an identical presentation does not change `DisplayState` or its
+revision and does not publish a new state snapshot. For `sensor_grid` the
+transport still calls `presentation::render` on an identical replay (via
+`DisplayState::apply_for_presentation`) so a remote/voice "show sensors" request
+brings the Home tab back even after the user manually switched to Radio,
+Catalog, Weather or PC; `rock_gui_show_home()` skips `gui_switch_tab` entirely
+when Home is already active (no redraw), and switches from any other tab.
+Identical `text` and `now_playing` replays remain complete no-ops with unchanged
+existing render paths. No temporary view is used; tab return is manual as
+decided, so closing-view restoration does not apply.
+
 ## Configuration
 
 `sdkconfig` is ignored by Git. It contains the local Wi-Fi SSID/password, RockServer HTTPS base URL,

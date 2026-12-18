@@ -30,6 +30,9 @@ void rock_ui_splash_dismiss(void);
 bool rock_ui_show_text(const char *text);
 bool rock_ui_show_now_playing(const char *station_id, const char *title,
                               const char *subtitle);
+// Legacy sensor-grid overlay retained for ABI/legacy callers only. DASH-08
+// maps display.show_view(sensor_grid) to the Home tab via rock_gui_show_home()
+// and does not call this overlay.
 bool rock_ui_show_sensor_grid(const char *title, const char *items);
 
 /** Render the DC-017 short code, verification phrase and pure-Rust QR matrix. */

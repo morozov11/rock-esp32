@@ -324,6 +324,15 @@ bool rock_gui_is_active(void);
 void rock_gui_switch_view(int view_index);
 
 /**
+ * Open the Home dashboard tab for the remote `display.show_view(sensor_grid)`
+ * presentation (DASH-08). Idempotent: when Home is already active, or another
+ * tab is active, it only performs the tab switch without rebuilding views or
+ * touching the legacy sensor-grid overlay. Takes the LVGL lock briefly.
+ * Returns false when the native GUI is not active or the lock is busy.
+ */
+bool rock_gui_show_home(void);
+
+/**
  * Execute a serial-console UI action against the live widgets (under the
  * LVGL lock). Action strings are the CMD:UI: payload of the serial protocol
  * (CATALOG, SEARCH, SEARCH:<q>, PLAYPAUSE, STOP, VOL+, VOL-, RETRY, BACK,

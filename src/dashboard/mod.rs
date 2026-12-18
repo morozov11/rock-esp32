@@ -24,8 +24,8 @@ pub use parse::{
     DashboardError, MAX_DASHBOARD_SNAPSHOT_BYTES, parse_device_snapshot, parse_snapshot,
 };
 pub use protocol::{
-    DashboardMessage, MAX_DASHBOARD_FRAME_BYTES, parse_dashboard_frame, parse_dashboard_message,
-    subscribe_message,
+    DashboardMessage, MAX_DASHBOARD_FRAME_BYTES, SERVER_CAPABILITY_DASHBOARD,
+    parse_dashboard_frame, parse_dashboard_message, server_supports_dashboard, subscribe_message,
 };
 pub use state::{
     CachedDashboard, DASHBOARD_STALE_AFTER_MS, DASHBOARD_SUBSCRIBE_TIMEOUT_MS, DashboardClient,

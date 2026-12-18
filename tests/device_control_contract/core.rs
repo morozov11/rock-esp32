@@ -9,6 +9,9 @@ fn consumes_canonical_hello_and_welcome() {
     assert_eq!(hello.kind, "protocol.hello");
     assert_eq!(welcome.payload["limits"]["max_json_frame_bytes"], 65_536);
     assert_eq!(welcome.payload["limits"]["heartbeat_interval_seconds"], 20);
+    assert!(rock_esp32::dashboard::server_supports_dashboard(
+        &welcome.payload
+    ));
     let heartbeat = device_control::heartbeat(
         "10000000-0000-4000-8000-000000000001",
         "2026-09-02T12:00:20Z",
@@ -57,6 +60,38 @@ fn re07_advertises_player_display_and_voice_surface() {
     assert_eq!(
         ours["payload"]["manifest"]["surfaces"][1],
         json!({"surface_id":"voice.main","kind":"voice","display_name":"Rock voice","views":[]})
+    );
+}
+
+#[test]
+fn canonical_sensor_grid_command_is_idempotent_home_compatibility_presentation() {
+    let frame = device_control::parse_frame(&fixture(
+        "display-sensor-grid-command-server.json",
+    ))
+    .unwrap();
+    let command = device_control::display_command(&frame).unwrap();
+    let mut state = device_control::DisplayState::new();
+    let first = state.apply_for_presentation(&command.view);
+    assert_eq!(
+        first,
+        device_control::DisplayApplyDecision {
+            changed: true,
+            render: true,
+        }
+    );
+    let replay = state.apply_for_presentation(&command.view);
+    assert_eq!(
+        replay,
+        device_control::DisplayApplyDecision {
+            changed: false,
+            render: true,
+        }
+    );
+    assert_eq!(state.revision(), 2);
+    assert_eq!(state.view_name(), "sensor_grid");
+    assert_eq!(
+        device_control::display_state(&state)["display"]["view"],
+        "sensor_grid"
     );
 }
 

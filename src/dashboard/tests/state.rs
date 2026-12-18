@@ -78,7 +78,7 @@ fn loading_ready_unchanged_and_no_needless_redraw() {
     assert_eq!(client.state(), DashboardState::Loading);
     assert!(client.cache().is_none());
 
-    assert!(client.session_started(1_000));
+    assert!(client.session_started(1_000, true));
     assert_eq!(client.state(), DashboardState::Loading);
     assert_eq!(
         client.tick(1_000),
@@ -122,7 +122,7 @@ fn loading_ready_unchanged_and_no_needless_redraw() {
 #[test]
 fn stale_after_timeout_and_unchanged_restores_ready() {
     let mut client = DashboardClient::new();
-    client.session_started(1_000);
+    client.session_started(1_000, true);
     assert!(client.tick(1_000).is_some());
     client.on_snapshot(2_000, snapshot("fresh", 1, "a", 17.4));
 
@@ -156,7 +156,7 @@ fn stale_after_timeout_and_unchanged_restores_ready() {
 #[test]
 fn errors_and_timeouts_enter_unavailable_with_bounded_backoff() {
     let mut client = DashboardClient::new();
-    client.session_started(0);
+    client.session_started(0, true);
     assert!(client.tick(0).is_some());
     assert!(client.on_subscribe_error(100, "rate_limited"));
     assert_eq!(client.state(), DashboardState::Unavailable);
@@ -172,7 +172,7 @@ fn errors_and_timeouts_enter_unavailable_with_bounded_backoff() {
 
     // Subscribe acknowledgement timeout without cache becomes unavailable.
     let mut timeout_client = DashboardClient::new();
-    timeout_client.session_started(0);
+    timeout_client.session_started(0, true);
     assert!(timeout_client.tick(0).is_some());
     assert_eq!(
         timeout_client.tick(DASHBOARD_SUBSCRIBE_TIMEOUT_MS - 1),
@@ -186,7 +186,7 @@ fn errors_and_timeouts_enter_unavailable_with_bounded_backoff() {
 
     // Backoff grows to a 60 second cap across repeated failures.
     let mut backoff_client = DashboardClient::new();
-    backoff_client.session_started(0);
+    backoff_client.session_started(0, true);
     assert!(backoff_client.tick(0).is_some());
     assert!(backoff_client.on_subscribe_error(0, "invalid_payload"));
     let mut now = 0u64;
@@ -211,7 +211,7 @@ fn errors_and_timeouts_enter_unavailable_with_bounded_backoff() {
 #[test]
 fn malformed_payload_preserves_last_valid_cache_as_stale() {
     let mut client = DashboardClient::new();
-    client.session_started(0);
+    client.session_started(0, true);
     assert!(client.tick(0).is_some());
     client.on_snapshot(1_000, snapshot("fresh", 1, "c", 17.4));
     let cached_revision = client.cache().unwrap().content_revision;
@@ -244,7 +244,7 @@ fn malformed_payload_preserves_last_valid_cache_as_stale() {
 #[test]
 fn offline_preserves_cache_and_reconnect_uses_etag() {
     let mut client = DashboardClient::new();
-    assert!(client.session_started(100));
+    assert!(client.session_started(100, true));
     assert!(client.tick(100).is_some());
     client.on_snapshot(1_000, snapshot("fresh", 4, "e", 23.0));
     assert_eq!(client.state(), DashboardState::Ready);
@@ -260,7 +260,7 @@ fn offline_preserves_cache_and_reconnect_uses_etag() {
     );
 
     // Reconnect marks cached data stale until the server confirms it.
-    assert!(client.session_started(10_000));
+    assert!(client.session_started(10_000, true));
     assert_eq!(client.state(), DashboardState::Stale);
     assert_eq!(
         client.tick(10_000),
@@ -275,7 +275,7 @@ fn offline_preserves_cache_and_reconnect_uses_etag() {
     // A brand-new client without a cache starts in loading after reconnect.
     let mut fresh = DashboardClient::new();
     fresh.session_ended(1);
-    fresh.session_started(2);
+    fresh.session_started(2, true);
     assert_eq!(fresh.state(), DashboardState::Loading);
     assert!(fresh.tick(2).is_some());
 }
@@ -283,7 +283,7 @@ fn offline_preserves_cache_and_reconnect_uses_etag() {
 #[test]
 fn empty_snapshot_is_cached_ready_with_section_freshness_metadata() {
     let mut client = DashboardClient::new();
-    client.session_started(0);
+    client.session_started(0, true);
     client.tick(0);
     let empty = snapshot("unavailable", 1, "f", 0.0);
     assert!(client.on_snapshot(5_000, empty));
@@ -312,7 +312,7 @@ fn empty_snapshot_is_cached_ready_with_section_freshness_metadata() {
 #[test]
 fn repeated_refreshes_and_failures_keep_cache_bounded() {
     let mut client = DashboardClient::new();
-    client.session_started(0);
+    client.session_started(0, true);
     client.tick(0);
     let mut now = 1_000u64;
     let mut expected_content_revision = 0u32;
@@ -344,4 +344,52 @@ fn repeated_refreshes_and_failures_keep_cache_bounded() {
     }
     assert_eq!(client.cache().unwrap(), &before);
     assert!(client.ui_revision() > 0);
+}
+
+#[test]
+fn legacy_server_without_dashboard_capability_never_subscribes() {
+    let mut client = DashboardClient::new();
+    assert!(client.session_started(1_000, false));
+    assert_eq!(client.state(), DashboardState::Unavailable);
+    assert_eq!(client.diagnostic(), "unsupported_server");
+    // No bounded retry loop: tick never asks for `dashboard.subscribe`.
+    assert_eq!(client.tick(1_000), None);
+    assert_eq!(
+        client.tick(1_000 + DASHBOARD_SUBSCRIBE_TIMEOUT_MS * 10),
+        None
+    );
+    assert_eq!(client.state(), DashboardState::Unavailable);
+
+    // A protocol rejection while the first response is outstanding disables delivery
+    // without touching an established subscription or scheduling a reconnect retry.
+    let mut fallback = DashboardClient::new();
+    fallback.session_started(0, true);
+    assert!(fallback.tick(0).is_some());
+    assert!(fallback.on_subscribe_unsupported("unsupported_server"));
+    assert_eq!(fallback.state(), DashboardState::Unavailable);
+    assert_eq!(fallback.diagnostic(), "unsupported_server");
+    assert_eq!(fallback.tick(5_000), None);
+
+    // An existing cache remains visible as stale when a legacy server connects.
+    let mut cached = DashboardClient::new();
+    cached.session_started(0, true);
+    cached.tick(0);
+    cached.on_snapshot(1_000, snapshot("fresh", 1, "7", 12.0));
+    assert!(cached.session_ended(2_000));
+    assert!(cached.session_started(3_000, false));
+    assert_eq!(cached.state(), DashboardState::Stale);
+    assert_eq!(cached.diagnostic(), "unsupported_server");
+    assert_eq!(cached.tick(3_000), None);
+    assert!(cached.cache().is_some());
+
+    // Reconnecting to a server that advertises the capability resumes subscription.
+    assert!(cached.session_started(4_000, true));
+    assert_eq!(cached.state(), DashboardState::Stale);
+    assert_eq!(cached.diagnostic(), "");
+    assert_eq!(
+        cached.tick(4_000),
+        Some(crate::dashboard::DashboardSubscribe {
+            if_none_match: Some(etag("7"))
+        })
+    );
 }

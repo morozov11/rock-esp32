@@ -82,23 +82,24 @@ fn session(token: &str, established: &mut bool) -> Result<(), ()> {
     send(&device_control::hello(&message_id(), &platform::now()?))?;
     let mut frame = vec![0 as c_char; FRAME_CAPACITY];
     let len = platform::ws_receive(&mut frame, 30_000);
-    if len <= 0
-        || device_control::parse_frame(unsafe {
-            core::slice::from_raw_parts(frame.as_ptr() as *const u8, len as usize)
-        })
-        .map_err(|_| ())?
-        .kind
-            != "protocol.welcome"
-    {
+    if len <= 0 {
         return Err(());
     }
+    let welcome = device_control::parse_frame(unsafe {
+        core::slice::from_raw_parts(frame.as_ptr() as *const u8, len as usize)
+    })
+    .map_err(|_| ())?;
+    if welcome.kind != "protocol.welcome" {
+        return Err(());
+    }
+    let server_supports_dashboard = crate::dashboard::server_supports_dashboard(&welcome.payload);
     send(&device_control::registration(
         &message_id(),
         &platform::now()?,
         env!("CARGO_PKG_VERSION"),
     ))?;
 
-    let mut s = Session::new(token, frame)?;
+    let mut s = Session::new(token, frame, server_supports_dashboard)?;
     *established = true;
     loop {
         s.tick_token_refresh();
