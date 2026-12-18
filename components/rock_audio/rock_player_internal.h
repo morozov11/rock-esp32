@@ -33,6 +33,13 @@ typedef struct {
     int64_t last_reconfig_us;
 } rock_format_gate_t;
 
+// PCM ring / snapshot lifecycle (rock_player_pcm.c)
+int rock_player_pcm_init(void);
+void rock_player_pcm_clear_output(void);
+size_t rock_player_pcm_fill(void);
+void rock_player_set_spectrum_playing(bool playing);
+void rock_player_register_source_tap(void);
+
 // Ring buffer & Snapshot tap accessors
 rock_pcm_ring_t *rock_player_get_pcm_ring(void);
 rock_pcm_snapshot_t *rock_player_get_pcm_tap(void);

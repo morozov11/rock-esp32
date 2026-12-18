@@ -1,6 +1,11 @@
 idf_component_register(
     SRCS
         "rock_source.c"
+        "relay_upstream.c"
+        "relay_decode.c"
+        "relay_meta.c"
+        "relay_stream_io.c"
+        "relay_feeder.c"
         "rock_relay_http.c"
         "rock_ring.c"
     INCLUDE_DIRS "include"

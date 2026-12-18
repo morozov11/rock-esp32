@@ -7,6 +7,8 @@ idf_component_register(
         "rock_wifi_storage.c"
         "rock_ota.c"
         "rock_onboarding.c"
+        "rock_onboarding_http.c"
+        "rock_onboarding_pages.c"
     INCLUDE_DIRS "include"
     PRIV_INCLUDE_DIRS "${PROJECT_DIR}/main"
     PRIV_REQUIRES

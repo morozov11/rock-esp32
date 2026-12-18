@@ -24,93 +24,6 @@
 
 static const char *TAG = "rock-player";
 
-// ---------------------------------------------------------------------------
-// Thread-safe PSRAM PCM ring & snapshot tap (read-only for spectrum analysis)
-// ---------------------------------------------------------------------------
-static rock_pcm_ring_t s_pcm_ring;
-static rock_pcm_ring_t s_cast_pcm_ring;
-static rock_pcm_snapshot_t s_pcm_tap;
-static uint8_t *s_cast_pcm_window;
-static atomic_uint s_pcm_rate = 44100;
-static atomic_uint s_pcm_channels = 2;
-static atomic_uint s_cast_rate = 48000;
-static atomic_uint s_cast_channels = 2;
-static atomic_bool s_spectrum_playing = false;
-static atomic_bool s_cast_active = false;
-
-void rock_player_set_cast_active(bool active)
-{
-    if (atomic_exchange(&s_cast_active, active) != active) {
-        rock_pcm_ring_clear(&s_cast_pcm_ring);
-    }
-}
-
-bool rock_player_is_cast_active(void)
-{
-    return atomic_load(&s_cast_active);
-}
-
-static void on_source_pcm_tap(const void *pcm, size_t bytes, uint32_t rate, uint8_t channels, void *ctx)
-{
-    (void)ctx;
-    if (!atomic_load(&s_cast_active) || !s_cast_pcm_ring.lock || !pcm || !bytes
-        || !rate || (channels != 1 && channels != 2)) return;
-    atomic_store(&s_cast_rate, rate);
-    atomic_store(&s_cast_channels, channels);
-    size_t fill = rock_pcm_ring_fill(&s_cast_pcm_ring);
-    if (fill + bytes > s_cast_pcm_ring.capacity) {
-        rock_pcm_ring_drop_oldest(&s_cast_pcm_ring, fill + bytes - s_cast_pcm_ring.capacity);
-    }
-    rock_pcm_ring_write(&s_cast_pcm_ring, pcm, bytes);
-}
-
-rock_pcm_ring_t *rock_player_get_pcm_ring(void)
-{
-    return &s_pcm_ring;
-}
-
-rock_pcm_snapshot_t *rock_player_get_pcm_tap(void)
-{
-    return &s_pcm_tap;
-}
-
-void rock_player_set_audio_format(uint32_t rate, uint8_t channels)
-{
-    atomic_store(&s_pcm_rate, rate);
-    atomic_store(&s_pcm_channels, channels);
-}
-
-void rock_player_get_audio_format(uint32_t *rate, uint8_t *channels)
-{
-    if (rate) *rate = atomic_load(&s_pcm_rate);
-    if (channels) *channels = (uint8_t)atomic_load(&s_pcm_channels);
-}
-
-size_t rock_player_copy_pcm_snapshot(int16_t *out_samples, size_t max_samples,
-                                     uint32_t *sample_rate, uint8_t *channels)
-{
-    if (!out_samples || !sample_rate || !channels) return 0;
-    if (atomic_load(&s_cast_active)) {
-        if (!s_cast_pcm_window) return 0;
-        uint32_t rate = atomic_load(&s_cast_rate);
-        uint8_t ch = (uint8_t)atomic_load(&s_cast_channels);
-        size_t bytes = (size_t)rate * ch * sizeof(int16_t) * 40 / 1000;
-        bytes -= bytes % (ch * sizeof(int16_t));
-        size_t samples = max_samples < ROCK_PCM_SNAPSHOT_SAMPLES ? max_samples : ROCK_PCM_SNAPSHOT_SAMPLES;
-        samples -= samples % ch;
-        if (!samples || bytes < samples * sizeof(int16_t) || bytes > 8192
-            || rock_pcm_ring_fill(&s_cast_pcm_ring) < bytes) return 0;
-        size_t n = rock_pcm_ring_read(&s_cast_pcm_ring, s_cast_pcm_window, bytes);
-        if (n < bytes) return 0;
-        memcpy(out_samples, s_cast_pcm_window + n - samples * sizeof(int16_t),
-               samples * sizeof(int16_t));
-        *sample_rate = rate;
-        *channels = ch;
-        return samples;
-    }
-    if (!atomic_load(&s_spectrum_playing)) return 0;
-    return rock_pcm_copy(&s_pcm_tap, out_samples, max_samples, sample_rate, channels);
-}
 
 // ---------------------------------------------------------------------------
 // Player State, Volume, Mute & Concurrency Controls
@@ -157,7 +70,7 @@ void rock_player_set_status(rock_player_status_t status)
 {
     xSemaphoreTake(s_state_mutex, portMAX_DELAY);
     s_status = status;
-    atomic_store(&s_spectrum_playing, status == ROCK_PLAYER_STATUS_PLAYING);
+    rock_player_set_spectrum_playing(status == ROCK_PLAYER_STATUS_PLAYING);
     xSemaphoreGive(s_state_mutex);
 }
 
@@ -188,7 +101,7 @@ void rock_player_set_station(const char *station_id)
 bool rock_player_check_preroll(const char *station_id)
 {
     if (rock_player_get_status() == ROCK_PLAYER_STATUS_BUFFERING &&
-        rock_pcm_ring_fill(&s_pcm_ring) >= s_preroll_target) {
+        rock_pcm_ring_fill(rock_player_get_pcm_ring()) >= s_preroll_target) {
         rock_player_set_status(ROCK_PLAYER_STATUS_PLAYING);
         rock_player_notify_ui(station_id, ROCK_PLAYER_UI_PLAYING);
         rock_player_pa_set(true);
@@ -332,14 +245,8 @@ int rock_player_init(void)
     esp_mp3_dec_register();
     esp_aac_dec_register();
 
-    // Allocate PSRAM PCM ring buffer
-    if (rock_pcm_ring_init(&s_pcm_ring, PCM_RING_CAPACITY) != 0) {
-        ESP_LOGE(TAG, "PCM ring buffer initialization failed");
-        goto fail;
-    }
-    if (rock_pcm_ring_init(&s_cast_pcm_ring, 512 * 1024) != 0
-        || !(s_cast_pcm_window = heap_caps_malloc(8192, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT))) {
-        ESP_LOGE(TAG, "Cast spectrum buffer initialization failed");
+    // Allocate PSRAM PCM ring buffers and spectrum tap storage
+    if (rock_player_pcm_init() != 0) {
         goto fail;
     }
 
@@ -357,7 +264,7 @@ int rock_player_init(void)
     }
 
     // Register PCM tap observer with rock_source for Chromecast transcode streaming
-    rock_source_set_pcm_tap(on_source_pcm_tap, NULL);
+    rock_player_register_source_tap();
 
     ESP_LOGI(TAG, "Player initialized: PSRAM ring %u KiB, PA GPIO11, decoders: MP3+AAC",
              PCM_RING_CAPACITY / 1024);
@@ -415,7 +322,7 @@ int rock_player_stop(void)
 {
     rock_player_set_stop_signal(true);
     rock_player_next_generation();
-    rock_pcm_ring_clear(&s_pcm_ring);
+    rock_player_pcm_clear_output();
     rock_player_pa_set(false);
     rock_player_set_status(ROCK_PLAYER_STATUS_STOPPED);
     return 0;
@@ -496,7 +403,7 @@ void rock_player_log_stream_metrics(void)
     ESP_LOGI(TAG, "stream metrics net=%lu pcm=%lu ring=%u zero_reads=%lu dma_largest=%u",
              (unsigned long)atomic_load(&s_stat_net_bytes),
              (unsigned long)atomic_load(&s_stat_pcm_bytes),
-             (unsigned)rock_pcm_ring_fill(&s_pcm_ring),
+             (unsigned)rock_player_pcm_fill(),
              (unsigned long)atomic_load(&s_stat_zero_reads),
              (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL));
 }

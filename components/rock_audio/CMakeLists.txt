@@ -1,7 +1,10 @@
 idf_component_register(
     SRCS
         "audio_bsp.c"
+        "audio_bringup.c"
+        "audio_bringup_loop.c"
         "rock_player.c"
+        "rock_player_pcm.c"
         "rock_player_tx.c"
         "rock_player_decode.c"
         "rock_player_rx.c"
