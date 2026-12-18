@@ -125,7 +125,7 @@ impl Session {
             if self.sync_favourites(None).is_err() {
                 self.publish_favourite_ids(false);
                 if !self.favourite_loaded {
-                    platform::gui_show_offline("Избранное недоступно");
+                    platform::gui_radio_show_offline("Избранное недоступно");
                     return;
                 }
             }
@@ -257,7 +257,7 @@ impl Session {
             return;
         }
         if self.sync_favourites(None).is_err() {
-            platform::gui_show_error("Избранное не синхронизировано");
+            platform::gui_radio_show_error("Избранное не синхронизировано");
             return;
         }
         let old = self
@@ -266,11 +266,11 @@ impl Session {
             .find(|r| r.station_id.as_deref() == Some(station_id));
         let deleting = old.is_some();
         if !deleting && self.favourites.len() >= 500 {
-            platform::gui_show_error("Лимит избранного: 500 станций");
+            platform::gui_radio_show_error("Лимит избранного: 500 станций");
             return;
         }
         let Ok(now) = platform::now() else {
-            platform::gui_show_error("Не удалось определить время");
+            platform::gui_radio_show_error("Не удалось определить время");
             return;
         };
         let change = if let Some(record) = old {
@@ -291,10 +291,10 @@ impl Session {
                     self.show_favourites(self.favourite_page);
                 }
             }
-            Ok(()) => platform::gui_show_error("Изменение избранного отклонено сервером"),
-            Err(429 | 503) => platform::gui_show_error("Сервер занят. Повторите позже"),
-            Err(401 | 403) => platform::gui_show_error("Нужен вход в аккаунт"),
-            Err(_) => platform::gui_show_error("Не удалось изменить избранное"),
+            Ok(()) => platform::gui_radio_show_error("Изменение избранного отклонено сервером"),
+            Err(429 | 503) => platform::gui_radio_show_error("Сервер занят. Повторите позже"),
+            Err(401 | 403) => platform::gui_radio_show_error("Нужен вход в аккаунт"),
+            Err(_) => platform::gui_radio_show_error("Не удалось изменить избранное"),
         }
     }
 }

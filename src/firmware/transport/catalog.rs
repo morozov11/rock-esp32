@@ -122,7 +122,7 @@ impl Session {
             if matches!(request, CatalogRequest::Search { .. }) {
                 platform::gui_catalog_search_busy(false);
             }
-            platform::gui_show_error(tr::CATALOG_QUERY_INVALID);
+            platform::gui_radio_show_error(tr::CATALOG_QUERY_INVALID);
             return;
         };
         platform::log_msg(&format!(
@@ -131,7 +131,7 @@ impl Session {
         ));
         match &request {
             CatalogRequest::Refresh => {
-                platform::gui_show_loading(tr::CATALOG_LOADING);
+                platform::gui_radio_show_loading(tr::CATALOG_LOADING);
             }
             CatalogRequest::LoadMore { .. } => {
                 // Inline loading: no fullscreen overlay, pill is already active.
@@ -177,12 +177,12 @@ impl Session {
                         platform::gui_set_search_results(&page.stations);
                         presented = true;
                         if page.stations.is_empty() {
-                            platform::gui_show_empty(tr::SEARCH_EMPTY);
+                            platform::gui_radio_show_empty(tr::SEARCH_EMPTY);
                         }
                     }
                     Err(_) => {
                         log_search_page_reject(&bytes);
-                        platform::gui_show_error(tr::SEARCH_BAD_FORMAT);
+                        platform::gui_radio_show_error(tr::SEARCH_BAD_FORMAT);
                     }
                 }
             }
@@ -205,7 +205,7 @@ impl Session {
                                 );
                                 presented = true;
                                 if page.stations.is_empty() {
-                                    platform::gui_show_empty(tr::CATALOG_EMPTY);
+                                    platform::gui_radio_show_empty(tr::CATALOG_EMPTY);
                                 }
                             }
                         }
@@ -226,7 +226,7 @@ impl Session {
                                 platform::gui_catalog_load_more_error();
                             }
                             _ => {
-                                platform::gui_show_error(tr::CATALOG_BAD_FORMAT);
+                                platform::gui_radio_show_error(tr::CATALOG_BAD_FORMAT);
                             }
                         }
                     }
@@ -237,7 +237,7 @@ impl Session {
                     platform::gui_catalog_load_more_error();
                 }
                 _ => {
-                    platform::gui_show_error(tr::CATALOG_UNAVAILABLE);
+                    platform::gui_radio_show_error(tr::CATALOG_UNAVAILABLE);
                 }
             },
         }

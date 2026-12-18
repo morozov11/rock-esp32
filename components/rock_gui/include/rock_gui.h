@@ -131,6 +131,20 @@ void rock_gui_set_favourite_page(const rock_gui_station_item_t *items, size_t co
 void rock_gui_set_favourite_ids(const char *const *ids, size_t count, bool writable);
 bool rock_gui_favourites_visible(void);
 
+typedef enum {
+    ROCK_GUI_RADIO_OVERLAY_LOADING = 0,
+    ROCK_GUI_RADIO_OVERLAY_EMPTY,
+    ROCK_GUI_RADIO_OVERLAY_OFFLINE,
+    ROCK_GUI_RADIO_OVERLAY_ERROR
+} rock_gui_radio_overlay_kind_t;
+
+/**
+ * Show a catalog/favourites state overlay only if the Radio tab is active.
+ * The check and the update share one LVGL lock so an async response landing
+ * after a tab switch cannot cover Weather, PC, or Home.
+ */
+void rock_gui_show_radio_overlay(rock_gui_radio_overlay_kind_t kind, const char *message);
+
 /**
  * Inline load-more error notification (UC-6).
  * Swaps bottom pill to error retry state without hiding the station list.
@@ -180,7 +194,8 @@ bool rock_gui_is_active(void);
 
 /**
  * Switch active UI view programmatically:
- * 0 = Now Playing, 1 = Catalog
+ * 0 = Now Playing (Radio), 1 = Catalog (Radio),
+ * 2 = Weather, 3 = PC, 4 = Home.
  */
 void rock_gui_switch_view(int view_index);
 
@@ -201,7 +216,7 @@ void rock_gui_set_wake_muted(bool muted);
 
 /**
  * Log one diagnostics line with the GUI's internal view/catalog state
- * ("ui view=NP|CATALOG rows=%u stale=%d playback=%d volume=%u").
+ * ("ui view=NP|CATALOG|WEATHER|PC|HOME rows=%u stale=%d playback=%d volume=%u").
  * tools/rock_hwtest.py greps the playback= field — keep it verbatim.
  */
 void rock_gui_log_debug_state(void);

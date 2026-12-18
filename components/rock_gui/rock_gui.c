@@ -66,25 +66,34 @@ static lv_obj_t *s_lbl_voice = NULL;
 
 static lv_obj_t *s_viewport = NULL;
 
-// Bottom Ticker
+// Bottom bar: top-level tab buttons + status ticker
 static lv_obj_t *s_ticker_bar = NULL;
 static lv_obj_t *s_ticker_dot = NULL;
 static lv_obj_t *s_lbl_ticker = NULL;
+static lv_obj_t *s_tab_btns[ROCK_GUI_TAB_COUNT] = {0};
 
 // View registry (phase 4): adding a screen = one view file + one row here;
-// switch_view walks this table instead of an enum+switch.
+// switch_view walks this table instead of an enum+switch. The tab field maps
+// each leaf view to its top-level tab; Radio owns both Now Playing and Catalog.
 typedef struct {
     rock_gui_view_mode_t mode;
+    rock_gui_tab_t tab;
     void (*build)(lv_obj_t *parent);
     void (*show)(void);
     void (*hide)(void);
     const char *section_label;
+    bool shows_player;
 } rock_gui_view_reg_t;
 
 static const rock_gui_view_reg_t s_view_registry[] = {
-    { VIEW_NOW_PLAYING, gui_now_playing_build, gui_now_playing_show, gui_now_playing_hide, "• Сейчас играет" },
-    { VIEW_CATALOG, gui_catalog_build, gui_catalog_show, gui_catalog_hide, "• Каталог станций" },
+    { VIEW_NOW_PLAYING, ROCK_GUI_TAB_RADIO, gui_now_playing_build, gui_now_playing_show, gui_now_playing_hide, "• Сейчас играет", true },
+    { VIEW_CATALOG, ROCK_GUI_TAB_RADIO, gui_catalog_build, gui_catalog_show, gui_catalog_hide, "• Каталог станций", false },
+    { VIEW_WEATHER, ROCK_GUI_TAB_WEATHER, gui_weather_build, gui_weather_show, gui_weather_hide, "• Погода", true },
+    { VIEW_PC, ROCK_GUI_TAB_PC, gui_pc_build, gui_pc_show, gui_pc_hide, "• ПК", true },
+    { VIEW_HOME, ROCK_GUI_TAB_HOME, gui_home_build, gui_home_show, gui_home_hide, "• Дом", true },
 };
+
+static void gui_tabs_refresh(void);
 
 // ------------------------------------------------- state & shell accessors ---
 
@@ -129,6 +138,9 @@ static const rock_gui_view_reg_t *find_view_reg(rock_gui_view_mode_t view)
 
 void gui_switch_view(rock_gui_view_mode_t view)
 {
+    const rock_gui_view_reg_t *reg = find_view_reg(view);
+    if (!reg) return;
+
     s_active_view = view;
     gui_overlay_hide();
     gui_cast_hide();
@@ -136,12 +148,33 @@ void gui_switch_view(rock_gui_view_mode_t view)
         s_view_registry[i].hide();
     }
 
-    const rock_gui_view_reg_t *reg = find_view_reg(view);
-    if (reg) {
-        reg->show();
-        if (s_lbl_section) lv_label_set_text(s_lbl_section, reg->section_label);
-    }
+    reg->show();
+    if (s_lbl_section) lv_label_set_text(s_lbl_section, reg->section_label);
+    gui_player_bar_set_visible(reg->shows_player);
+    gui_tabs_refresh();
     gui_icons_refresh();
+}
+
+void gui_switch_tab(rock_gui_tab_t tab)
+{
+    switch (tab) {
+        case ROCK_GUI_TAB_RADIO:
+            // Radio's root is Now Playing; Catalog stays intact behind it so
+            // the Каталог button restores the preserved search/list state.
+            if (s_active_view != VIEW_NOW_PLAYING) gui_switch_view(VIEW_NOW_PLAYING);
+            break;
+        case ROCK_GUI_TAB_WEATHER:
+            if (s_active_view != VIEW_WEATHER) gui_switch_view(VIEW_WEATHER);
+            break;
+        case ROCK_GUI_TAB_PC:
+            if (s_active_view != VIEW_PC) gui_switch_view(VIEW_PC);
+            break;
+        case ROCK_GUI_TAB_HOME:
+            if (s_active_view != VIEW_HOME) gui_switch_view(VIEW_HOME);
+            break;
+        default:
+            break;
+    }
 }
 
 rock_gui_view_mode_t gui_active_view(void)
@@ -273,32 +306,86 @@ static void make_header(lv_obj_t *parent)
     lv_obj_set_style_text_font(s_lbl_clock, &font_hack_16, 0);
 }
 
+static void on_tab_click(lv_event_t *e)
+{
+    rock_gui_tab_t tab = (rock_gui_tab_t)(intptr_t)lv_event_get_user_data(e);
+    if (tab < ROCK_GUI_TAB_COUNT) gui_switch_tab(tab);
+}
+
+static void gui_tabs_refresh(void)
+{
+    const rock_gui_view_reg_t *reg = find_view_reg(s_active_view);
+    rock_gui_tab_t active = reg ? reg->tab : ROCK_GUI_TAB_RADIO;
+
+    for (int i = 0; i < ROCK_GUI_TAB_COUNT; i++) {
+        lv_obj_t *btn = s_tab_btns[i];
+        if (!btn) continue;
+        bool is_active = (i == (int)active);
+        lv_obj_set_style_bg_color(btn, is_active ? ROCK_COLOR_ACCENT : ROCK_COLOR_PANEL_2, 0);
+        lv_obj_set_style_border_color(btn, is_active ? ROCK_COLOR_ACCENT : ROCK_COLOR_BORDER, 0);
+        lv_obj_set_style_border_width(btn, 1, 0);
+        lv_obj_t *lbl = lv_obj_get_child(btn, 0);
+        if (lbl) lv_obj_set_style_text_color(lbl, is_active ? ROCK_COLOR_WHITE : ROCK_COLOR_MUTED, 0);
+    }
+}
+
 static void make_ticker(lv_obj_t *parent)
 {
     s_ticker_bar = lv_obj_create(parent);
     lv_obj_remove_style_all(s_ticker_bar);
-    lv_obj_set_size(s_ticker_bar, 800, ROCK_STATUS_BAR_HEIGHT);
-    lv_obj_set_pos(s_ticker_bar, 0, 480 - ROCK_STATUS_BAR_HEIGHT);
-    lv_obj_set_style_bg_color(s_ticker_bar, ROCK_COLOR_PANEL_2, 0);
+    lv_obj_remove_flag(s_ticker_bar, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_size(s_ticker_bar, 800, ROCK_TAB_BAR_HEIGHT);
+    lv_obj_set_pos(s_ticker_bar, 0, ROCK_TAB_BAR_Y);
+    lv_obj_set_style_bg_color(s_ticker_bar, ROCK_COLOR_PANEL, 0);
     lv_obj_set_style_bg_opa(s_ticker_bar, LV_OPA_COVER, 0);
-    lv_obj_set_style_pad_left(s_ticker_bar, 16, 0);
+    lv_obj_set_style_pad_left(s_ticker_bar, 12, 0);
     lv_obj_set_style_pad_right(s_ticker_bar, 16, 0);
-    lv_obj_set_style_pad_column(s_ticker_bar, 10, 0);
+    lv_obj_set_style_pad_column(s_ticker_bar, 8, 0);
     lv_obj_set_flex_flow(s_ticker_bar, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(s_ticker_bar, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
+    // Four touch-sized top-level tabs, always visible across views and overlays.
+    static const struct {
+        const char *label;
+        int32_t width;
+    } tabs[ROCK_GUI_TAB_COUNT] = {
+        [ROCK_GUI_TAB_RADIO] = { "Радио", 92 },
+        [ROCK_GUI_TAB_WEATHER] = { "Погода", 104 },
+        [ROCK_GUI_TAB_PC] = { "ПК", 72 },
+        [ROCK_GUI_TAB_HOME] = { "Дом", 84 },
+    };
+    for (int i = 0; i < ROCK_GUI_TAB_COUNT; i++) {
+        s_tab_btns[i] = gui_make_button(s_ticker_bar, tabs[i].width, 48, tabs[i].label,
+                                         &font_inter_14, on_tab_click, (void *)(intptr_t)i);
+        lv_obj_set_style_radius(s_tab_btns[i], ROCK_RADIUS_BUTTON, 0);
+        lv_obj_set_style_border_width(s_tab_btns[i], 1, 0);
+        lv_obj_set_style_bg_color(s_tab_btns[i], ROCK_COLOR_PANEL_2, 0);
+        lv_obj_set_style_border_color(s_tab_btns[i], ROCK_COLOR_BORDER, 0);
+        lv_obj_set_style_text_color(lv_obj_get_child(s_tab_btns[i], 0), ROCK_COLOR_MUTED, 0);
+    }
+
+    // Ticker box fills the remaining width to the right of the tabs.
+    lv_obj_t *ticker_box = lv_obj_create(s_ticker_bar);
+    lv_obj_remove_style_all(ticker_box);
+    lv_obj_remove_flag(ticker_box, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_size(ticker_box, 388, 48);
+    lv_obj_remove_flag(ticker_box, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_flex_flow(ticker_box, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(ticker_box, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(ticker_box, 10, 0);
+
     // Status dot (phase 3): green playing / amber buffering / red error / muted idle
-    s_ticker_dot = lv_obj_create(s_ticker_bar);
+    s_ticker_dot = lv_obj_create(ticker_box);
     lv_obj_remove_style_all(s_ticker_dot);
     lv_obj_set_size(s_ticker_dot, 9, 9);
     lv_obj_set_style_radius(s_ticker_dot, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_bg_color(s_ticker_dot, ROCK_COLOR_MUTED, 0);
     lv_obj_set_style_bg_opa(s_ticker_dot, LV_OPA_COVER, 0);
 
-    s_lbl_ticker = lv_label_create(s_ticker_bar);
+    s_lbl_ticker = lv_label_create(ticker_box);
     lv_label_set_text(s_lbl_ticker, "Готов к воспроизведению. Выберите станцию из каталога.");
     lv_label_set_long_mode(s_lbl_ticker, LV_LABEL_LONG_SCROLL_CIRCULAR);
-    lv_obj_set_width(s_lbl_ticker, 725);
+    lv_obj_set_width(s_lbl_ticker, 369);
     lv_obj_set_style_text_color(s_lbl_ticker, ROCK_COLOR_MUTED, 0);
     lv_obj_set_style_text_font(s_lbl_ticker, &font_inter_14, 0);
 }
@@ -347,8 +434,12 @@ int rock_gui_start(void)
 
     s_viewport = lv_obj_create(s_screen);
     lv_obj_remove_style_all(s_viewport);
-    lv_obj_set_size(s_viewport, 800, 404);
+    lv_obj_set_size(s_viewport, 800, ROCK_CONTENT_HEIGHT);
     lv_obj_set_pos(s_viewport, 0, ROCK_HEADER_HEIGHT);
+
+    // Shared player bar sits above the viewport (and overlays) so playback
+    // controls and station state remain reachable on every tab that shows it.
+    gui_player_bar_build(s_screen);
 
     for (size_t i = 0; i < sizeof(s_view_registry) / sizeof(s_view_registry[0]); i++) {
         s_view_registry[i].build(s_viewport);
@@ -542,6 +633,42 @@ bool rock_gui_favourites_visible(void)
     bool visible = gui_active_view() == VIEW_CATALOG && gui_catalog_favourites_active();
     lvgl_port_unlock();
     return visible;
+}
+
+static bool radio_tab_active_locked(void)
+{
+    const rock_gui_view_reg_t *reg = find_view_reg(s_active_view);
+    return reg && reg->tab == ROCK_GUI_TAB_RADIO;
+}
+
+void rock_gui_show_radio_overlay(rock_gui_radio_overlay_kind_t kind, const char *message)
+{
+    if (!lvgl_port_lock(500)) return;
+    if (radio_tab_active_locked()) {
+        switch (kind) {
+            case ROCK_GUI_RADIO_OVERLAY_LOADING:
+                gui_overlay_set(GUI_OVERLAY_LOADING, message, NULL, false);
+                break;
+            case ROCK_GUI_RADIO_OVERLAY_EMPTY: {
+                const char *desc = NULL;
+                if (message && !strcmp(message, "Каталог пуст")) {
+                    desc = "Список станций на сервере пуст";
+                }
+                gui_overlay_set(GUI_OVERLAY_EMPTY, message, desc, true);
+                break;
+            }
+            case ROCK_GUI_RADIO_OVERLAY_OFFLINE:
+                gui_overlay_set(GUI_OVERLAY_OFFLINE, message, NULL, true);
+                break;
+            case ROCK_GUI_RADIO_OVERLAY_ERROR:
+                gui_catalog_reset_fetching();
+                gui_overlay_set(GUI_OVERLAY_ERROR, NULL, message, true);
+                break;
+            default:
+                break;
+        }
+    }
+    lvgl_port_unlock();
 }
 
 void rock_gui_catalog_load_more_error(void)
@@ -799,6 +926,11 @@ void rock_gui_trigger(const char *action)
     if (!action || !lvgl_port_lock(500)) return;
     if (!strcmp(action, "VOICE")) {
         gui_enqueue_event(ROCK_UI_EVT_VOICE_TOGGLE, NULL, 0);
+    } else if (!strncmp(action, "TAB:", 4)) {
+        if (!strcmp(action + 4, "RADIO")) gui_switch_tab(ROCK_GUI_TAB_RADIO);
+        else if (!strcmp(action + 4, "WEATHER")) gui_switch_tab(ROCK_GUI_TAB_WEATHER);
+        else if (!strcmp(action + 4, "PC")) gui_switch_tab(ROCK_GUI_TAB_PC);
+        else if (!strcmp(action + 4, "HOME")) gui_switch_tab(ROCK_GUI_TAB_HOME);
     } else if (!strcmp(action, "STALE")) {
         rock_gui_mark_catalog_stale();
     } else if (!strcmp(action, "LOADMORE_ERR")) {
@@ -835,8 +967,16 @@ void rock_gui_trigger(const char *action)
 
 void rock_gui_log_debug_state(void)
 {
+    const char *view = "NP";
+    switch (s_active_view) {
+        case VIEW_CATALOG: view = "CATALOG"; break;
+        case VIEW_WEATHER: view = "WEATHER"; break;
+        case VIEW_PC: view = "PC"; break;
+        case VIEW_HOME: view = "HOME"; break;
+        default: break;
+    }
     ESP_LOGI(TAG, "ui view=%s rows=%u stale=%d playback=%d volume=%u",
-             s_active_view == VIEW_CATALOG ? "CATALOG" : "NP",
+             view,
              (unsigned)gui_catalog_rows_count(), (int)s_catalog_stale,
              (int)s_playback_status, (unsigned)s_volume_level);
 }

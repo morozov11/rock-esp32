@@ -26,7 +26,7 @@ void gui_now_playing_icon_refresh(void)
 void np_view_build(lv_obj_t *parent)
 {
     s_view = container(parent);
-    lv_obj_set_size(s_view, 800, 404);
+    lv_obj_set_size(s_view, 800, ROCK_CONTENT_HEIGHT);
     lv_obj_set_pos(s_view, 0, 0);
 
     lv_obj_t *deck = container(s_view);

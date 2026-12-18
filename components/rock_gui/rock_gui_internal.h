@@ -19,13 +19,26 @@
 
 typedef enum {
     VIEW_NOW_PLAYING = 0,
-    VIEW_CATALOG
+    VIEW_CATALOG,
+    VIEW_WEATHER,
+    VIEW_PC,
+    VIEW_HOME
 } rock_gui_view_mode_t;
+
+// Top-level dashboard tabs. Radio owns the existing Now Playing/Catalog flow.
+typedef enum {
+    ROCK_GUI_TAB_RADIO = 0,
+    ROCK_GUI_TAB_WEATHER,
+    ROCK_GUI_TAB_PC,
+    ROCK_GUI_TAB_HOME,
+    ROCK_GUI_TAB_COUNT
+} rock_gui_tab_t;
 
 // ---- shell & state (rock_gui.c) ----
 
 void gui_enqueue_event(rock_ui_event_type_t type, const char *text, int16_t val);
 void gui_switch_view(rock_gui_view_mode_t view);
+void gui_switch_tab(rock_gui_tab_t tab);
 rock_gui_view_mode_t gui_active_view(void);
 bool gui_catalog_stale(void);
 rock_gui_playback_t gui_playback_status(void);
@@ -101,6 +114,11 @@ void gui_overlay_set(gui_overlay_kind_t kind, const char *title, const char *des
 void gui_overlay_hide(void);
 bool gui_overlay_trigger(const char *action);   // RETRY / BACK
 
+// ---- persistent player bar (rock_gui_views_now_playing.c facade) ----
+
+void gui_player_bar_build(lv_obj_t *parent);
+void gui_player_bar_set_visible(bool visible);
+
 // ---- now playing view + transport (rock_gui_views_now_playing.c) ----
 
 void gui_now_playing_build(lv_obj_t *parent);
@@ -154,6 +172,18 @@ void gui_catalog_begin_edit(void);                  // show keyboard, hide list
 station_row_ui_t *gui_catalog_rows(void);
 size_t gui_catalog_rows_count(void);
 bool gui_catalog_trigger(const char *action);       // SEARCH, SEARCH:<query>, LOADMORE, CANCEL, SEARCH_CLEAR, BACK
+
+// ---- placeholder dashboard tabs (rock_gui_views_dashboards.c) ----
+
+void gui_weather_build(lv_obj_t *parent);
+void gui_weather_show(void);
+void gui_weather_hide(void);
+void gui_pc_build(lv_obj_t *parent);
+void gui_pc_show(void);
+void gui_pc_hide(void);
+void gui_home_build(lv_obj_t *parent);
+void gui_home_show(void);
+void gui_home_hide(void);
 
 // ---- virtual keyboard (rock_gui_keyboard.c) ----
 

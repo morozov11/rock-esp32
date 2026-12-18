@@ -6,6 +6,7 @@ idf_component_register(
         "rock_gui_keyboard.c"
         "rock_gui_views_catalog.c"
         "rock_gui_views_cast.c"
+        "rock_gui_views_dashboards.c"
         "rock_gui_views_now_playing.c"
         "rock_gui_now_playing_view.c"
         "rock_gui_now_playing_transport.c"

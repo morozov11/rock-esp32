@@ -26,6 +26,60 @@
   `CONFIG_ROCK_BRINGUP_TESTS` (default `n`); the verification sequence can be
   enabled explicitly for board acceptance. See `refactoring-audit.md`.
 
+## DASH-04 dashboard shell
+
+- The shell now has four always-visible, touch-sized top-level tabs in the
+  bottom bar: `Радио`, `Погода`, `ПК`, `Дом` (48 px high; active tab uses the
+  accent fill). Radio is the boot/default tab and owns the existing Now Playing
+  and Catalog views; tapping Radio returns to Now Playing in one manual tap and
+  there is no idle auto-return. Swipe navigation is still deferred.
+- Weather, PC and Home are placeholder pages with an explicit
+  `Недоступно` badge and `Ожидание данных` card copy. They reserve the final
+  content geometry above the player bar and perform no network I/O.
+- The transport bar moved out of Now Playing into the shared shell as the
+  persistent player bar. It is visible on Now Playing, Weather, PC and Home,
+  shows the station name and playback state, and keeps the existing
+  play/pause, stop, volume, Cast, Voice and Catalog controls/events. Catalog
+  keeps hiding it to preserve the 236 px list/keyboard area.
+- Tab switching only hides/shows existing views under the LVGL lock; it does
+  not stop playback, reset catalog/search state, or toggle the keyboard.
+  Catalog/favourite responses and queued catalog/favourite events that arrive
+  while another tab is active update the hidden Radio view without yanking the
+  user back from Weather/PC/Home, and their loading/empty/offline/error overlays
+  are radio-gated (`rock_gui_show_radio_overlay`) so they cannot cover the
+  active dashboard after a background fetch or tab switch.
+- Serial diagnostics: `rock_gui_switch_view()` accepts 0..4 (NP, Catalog,
+  Weather, PC, Home), `CMD:VIEW:WEATHER|PC|HOME` mirrors the existing NP/Catalog
+  screenshot commands, and `CMD:UI:TAB:WEATHER|PC|HOME|RADIO` triggers tab
+  selection. `ui view=` debug lines report `NP|CATALOG|WEATHER|PC|HOME`.
+  Mapping `display.show_view(sensor_grid)` to the Home tab remains deferred to
+  DASH-08; its existing presentation path is unchanged for now.
+- Verification for this step: `cargo test --offline --target x86_64-pc-windows-msvc`
+  passed 26 unit tests and 21 device-control contract tests; the ESP-IDF 6.1
+  build succeeded (`rock_esp32.bin` `0x2c8970` bytes, 65% app partition free).
+  An app-only flash to COM6 was verified, and the golden captures below were
+  taken from the ST7701 framebuffer via `CMD:SCREENSHOT` after switching views
+  with `CMD:VIEW:*` / `CMD:UI:TAB:*` and opening Catalog and search. Physical
+  panel touch verification remains part of DASH-09 hardware acceptance.
+- Follow-up review fix: async catalog/favourites overlays use
+  `rock_gui_show_radio_overlay()`, which checks the active Radio tab and updates
+  under one LVGL lock so background results cannot cover Weather/PC/Home.
+  Host tests and the ESP-IDF build were rerun after the fix.
+
+### DASH-04 golden captures
+
+![Radio / Now Playing](dash04-radio.png)
+
+![Catalog with tabs](dash04-catalog.png)
+
+![Catalog search with keyboard and tabs](dash04-catalog-search.png)
+
+![Weather placeholder](dash04-weather.png)
+
+![PC placeholder](dash04-pc.png)
+
+![Home placeholder](dash04-home.png)
+
 ## Final audio spectrum
 
 The Now Playing spectrum is the final real-audio implementation. It is not a

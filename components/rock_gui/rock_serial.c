@@ -240,6 +240,15 @@ static void serial_cmd_task(void *arg)
                         // the two screens) so existing tool runs keep working.
                         rock_gui_switch_view(1);
                         rock_gui_dump_screenshot();
+                    } else if (strcmp(cmd, "CMD:VIEW:WEATHER") == 0) {
+                        rock_gui_switch_view(2);
+                        rock_gui_dump_screenshot();
+                    } else if (strcmp(cmd, "CMD:VIEW:PC") == 0) {
+                        rock_gui_switch_view(3);
+                        rock_gui_dump_screenshot();
+                    } else if (strcmp(cmd, "CMD:VIEW:HOME") == 0) {
+                        rock_gui_switch_view(4);
+                        rock_gui_dump_screenshot();
                     }
                     cmd_idx = 0;
                 }

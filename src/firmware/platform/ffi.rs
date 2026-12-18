@@ -67,6 +67,7 @@ unsafe extern "C" {
     pub(crate) fn rock_gui_set_favourite_page(items: *const RockGuiStationItem, count: usize, total: usize, page: usize);
     pub(crate) fn rock_gui_set_favourite_ids(ids: *const *const c_char, count: usize, writable: bool);
     pub(crate) fn rock_gui_favourites_visible() -> bool;
+    pub(crate) fn rock_gui_show_radio_overlay(kind: core::ffi::c_int, message: *const c_char);
     pub(crate) fn rock_gui_catalog_load_more_error();
     pub(crate) fn rock_gui_catalog_search_busy(busy: bool);
     pub(crate) fn rock_gui_voice_state(state: c_int);
@@ -76,7 +77,6 @@ unsafe extern "C" {
     pub(crate) fn rock_voice_cancel();
     pub(crate) fn rock_voice_release_pause();
     pub(crate) fn rock_voice_state() -> c_int;
-    pub(crate) fn rock_gui_show_loading(message: *const c_char);
     pub(crate) fn rock_gui_show_empty(message: *const c_char);
     #[allow(dead_code)]
     pub(crate) fn rock_gui_show_offline(message: *const c_char);

@@ -220,18 +220,39 @@ pub(crate) fn gui_favourites_visible() -> bool {
     unsafe { rock_gui_favourites_visible() }
 }
 
+const RADIO_OVERLAY_LOADING: i32 = 0;
+const RADIO_OVERLAY_EMPTY: i32 = 1;
+const RADIO_OVERLAY_OFFLINE: i32 = 2;
+const RADIO_OVERLAY_ERROR: i32 = 3;
+
+fn gui_radio_overlay(kind: i32, msg: &str) {
+    if let Ok(c) = cstring(msg) {
+        unsafe { rock_gui_show_radio_overlay(kind, c.as_ptr()) };
+    }
+}
+
+pub(crate) fn gui_radio_show_loading(msg: &str) {
+    gui_radio_overlay(RADIO_OVERLAY_LOADING, msg);
+}
+
+pub(crate) fn gui_radio_show_empty(msg: &str) {
+    gui_radio_overlay(RADIO_OVERLAY_EMPTY, msg);
+}
+
+pub(crate) fn gui_radio_show_offline(msg: &str) {
+    gui_radio_overlay(RADIO_OVERLAY_OFFLINE, msg);
+}
+
+pub(crate) fn gui_radio_show_error(msg: &str) {
+    gui_radio_overlay(RADIO_OVERLAY_ERROR, msg);
+}
+
 pub(crate) fn gui_catalog_load_more_error() {
     unsafe { rock_gui_catalog_load_more_error() };
 }
 
 pub(crate) fn gui_catalog_search_busy(busy: bool) {
     unsafe { rock_gui_catalog_search_busy(busy) };
-}
-
-pub(crate) fn gui_show_loading(msg: &str) {
-    if let Ok(c) = cstring(msg) {
-        unsafe { rock_gui_show_loading(c.as_ptr()) };
-    }
 }
 
 pub(crate) fn gui_show_empty(msg: &str) {

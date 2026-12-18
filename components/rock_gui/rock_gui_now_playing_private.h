@@ -14,6 +14,7 @@ void np_transport_build(lv_obj_t *parent);
 void np_transport_show(void);
 void np_transport_hide(void);
 void np_transport_update(rock_gui_playback_t status, uint8_t volume, bool muted);
+void np_transport_update_station(const char *name);
 void np_transport_apply_cast_state(bool is_casting);
 bool np_transport_trigger(const char *action);
 void np_spectrum_build(lv_obj_t *parent);

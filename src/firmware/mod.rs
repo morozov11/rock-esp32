@@ -114,10 +114,10 @@ impl GuiEventSink for OfflineHandler {
         apply_user_volume(new_vol);
     }
     fn on_catalog_browse(&mut self, _cursor: String) {
-        platform::gui_show_offline(crate::presentation::ui_strings::SERVER_LINK_LOST);
+        platform::gui_radio_show_offline(crate::presentation::ui_strings::SERVER_LINK_LOST);
     }
     fn on_catalog_search(&mut self, _query: String) {
-        platform::gui_show_offline(crate::presentation::ui_strings::SERVER_LINK_LOST);
+        platform::gui_radio_show_offline(crate::presentation::ui_strings::SERVER_LINK_LOST);
     }
     fn on_retry(&mut self) {
         platform::gui_dismiss_state();
@@ -140,9 +140,15 @@ impl GuiEventSink for OfflineHandler {
         platform::gui_show_error(crate::presentation::ui_strings::SERVER_LINK_LOST);
     }
     fn on_cast_disconnect(&mut self) {}
-    fn on_favourites_show(&mut self) { platform::gui_show_offline("Избранное недоступно"); }
-    fn on_favourites_page(&mut self, _page: u16) { platform::gui_show_offline("Избранное недоступно"); }
-    fn on_favourite_toggle(&mut self, _station: String) { platform::gui_show_offline("Избранное недоступно"); }
+    fn on_favourites_show(&mut self) {
+        platform::gui_radio_show_offline("Избранное недоступно");
+    }
+    fn on_favourites_page(&mut self, _page: u16) {
+        platform::gui_radio_show_offline("Избранное недоступно");
+    }
+    fn on_favourite_toggle(&mut self, _station: String) {
+        platform::gui_radio_show_offline("Избранное недоступно");
+    }
     fn on_voice_toggle(&mut self) { platform::gui_voice_state(9); }
 }
 

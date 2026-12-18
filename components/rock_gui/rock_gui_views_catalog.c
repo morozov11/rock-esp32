@@ -29,6 +29,15 @@ static lv_obj_t *s_mic = NULL;
 static station_row_ui_t *s_catalog_rows = NULL;
 static size_t s_catalog_rows_count = 0;
 
+// Catalog responses normally reveal the catalog (existing browse flow), but
+// must not pull the user away from Weather/PC/Home if a response arrives after
+// a tab switch. State still updates in the hidden Radio view.
+static bool radio_tab_active(void)
+{
+    rock_gui_view_mode_t view = gui_active_view();
+    return view == VIEW_NOW_PLAYING || view == VIEW_CATALOG;
+}
+
 static bool ensure_catalog_rows(void)
 {
     if (s_catalog_rows) return true;
@@ -452,7 +461,7 @@ void gui_catalog_build(lv_obj_t *parent)
 {
     s_view_catalog = lv_obj_create(parent);
     lv_obj_remove_style_all(s_view_catalog);
-    lv_obj_set_size(s_view_catalog, 800, 404);
+    lv_obj_set_size(s_view_catalog, 800, ROCK_CONTENT_HEIGHT);
     lv_obj_set_pos(s_view_catalog, 0, 0);
     lv_obj_add_flag(s_view_catalog, LV_OBJ_FLAG_HIDDEN);
 
@@ -738,10 +747,12 @@ void gui_catalog_begin(const rock_gui_station_item_t *items, size_t count, const
     update_count_label(s_catalog_count);
     update_pill();
 
-    gui_overlay_hide();
-    gui_switch_view(VIEW_CATALOG);
-    if (s_catalog_count == 0) {
-        gui_overlay_set(GUI_OVERLAY_EMPTY, "Каталог пуст", "Список станций на сервере пуст", true);
+    if (radio_tab_active()) {
+        gui_overlay_hide();
+        gui_switch_view(VIEW_CATALOG);
+        if (s_catalog_count == 0) {
+            gui_overlay_set(GUI_OVERLAY_EMPTY, "Каталог пуст", "Список станций на сервере пуст", true);
+        }
     }
 }
 
@@ -809,8 +820,10 @@ void gui_catalog_append(const rock_gui_station_item_t *items, size_t count, cons
     update_count_label(s_catalog_count);
     update_pill();
 
-    gui_overlay_hide();
-    gui_switch_view(VIEW_CATALOG);
+    if (radio_tab_active()) {
+        gui_overlay_hide();
+        gui_switch_view(VIEW_CATALOG);
+    }
 }
 
 void gui_catalog_set_search_results(const rock_gui_station_item_t *items, size_t count)
@@ -857,10 +870,12 @@ void gui_catalog_set_search_results(const rock_gui_station_item_t *items, size_t
         s_in_scroll_adjust = false;
     }
 
-    gui_overlay_hide();
-    gui_switch_view(VIEW_CATALOG);
-    if (s_search_count == 0) {
-        gui_overlay_set(GUI_OVERLAY_EMPTY, "Ничего не найдено", "Попробуйте изменить поисковый запрос", true);
+    if (radio_tab_active()) {
+        gui_overlay_hide();
+        gui_switch_view(VIEW_CATALOG);
+        if (s_search_count == 0) {
+            gui_overlay_set(GUI_OVERLAY_EMPTY, "Ничего не найдено", "Попробуйте изменить поисковый запрос", true);
+        }
     }
 }
 
@@ -969,7 +984,9 @@ void gui_catalog_set_favourite_page(const rock_gui_station_item_t *items, size_t
         ESP_LOGI(TAG, "Favourites page=%u rows=%u total=%u scroll_y=%ld", (unsigned)page,
                  (unsigned)count, (unsigned)total, (long)lv_obj_get_scroll_y(s_list_catalog));
     }
-    if (!total) gui_overlay_set(GUI_OVERLAY_EMPTY, "Избранное пусто", "Добавьте станцию звёздочкой", false);
+    if (!total && gui_active_view() == VIEW_CATALOG) {
+        gui_overlay_set(GUI_OVERLAY_EMPTY, "Избранное пусто", "Добавьте станцию звёздочкой", false);
+    }
 }
 
 bool gui_catalog_is_search_active(void)

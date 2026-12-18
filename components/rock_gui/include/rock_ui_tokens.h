@@ -47,4 +47,6 @@ uint32_t rock_ui_station_color(const char *name);
 #define ROCK_HEADER_HEIGHT         40  // Высота верхнего бара
 #define ROCK_TRANSPORT_HEIGHT      64  // Высота панели управления плеером
 #define ROCK_TRANSPORT_Y           345 // Позиция Y транспортной панели (компенсация мёртвой зоны y[312,364] над панелью, промах y=351)
-#define ROCK_STATUS_BAR_HEIGHT     36  // Высота нижнего статус-бара
+#define ROCK_TAB_BAR_HEIGHT        56  // Высота нижней панели: вкладки 48px + тикер
+#define ROCK_TAB_BAR_Y             (480 - ROCK_TAB_BAR_HEIGHT)
+#define ROCK_CONTENT_HEIGHT        (ROCK_TAB_BAR_Y - ROCK_HEADER_HEIGHT)
