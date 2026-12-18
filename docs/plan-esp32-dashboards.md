@@ -26,18 +26,41 @@ Hard constraint: the ESP32 talks only to RockServer. It never connects to Home A
 - `rockserver` already has the Home Assistant outbound bridge with an explicit allowlist of `sensor.*` entities and one `weather.*` entity, owner scoping, freshness, and browser overview/weather endpoints.
 - There is no device-scoped dashboard snapshot API or final typed contract for multi-section weather/PC/home data yet.
 
-## Proposed product defaults
+## Confirmed decisions (2026-12-18)
 
-These are defaults for implementation; confirm them in DASH-00 if any should change.
+1. **Weather source:** use the weather entity that already exists in Home Assistant (`weather.forecast_home_assistant`) and is expected to be broadcast to RockServer by the HA bridge. Do not add a separate weather provider for the first version.
+2. **Existing HA inventory:** use the sensors already present in HA, in particular the Glances integration for PC metrics. Exact inventory is recorded below.
+3. **Home tab data:** combine HA and Yandex Smart Home sensors, but every item must carry its source so the user can see what came from where. Do not silently merge values without source attribution.
+4. **Return to Radio:** manual only. Do not automatically return to Radio after idle; the user returns to the Radio tab explicitly.
+5. **Order of work:** implement the tab bar/shell first, then connect data and fill the Weather/PC/Home screens.
 
-- Tab order: `Radio`, `Weather`, `PC`, `Home`.
-- Boot screen: `Radio`. After idle, stay on the active tab; the user can always return to Radio with one tap.
-- Weather source for MVP: the selected `weather.*` entity from the existing Home Assistant bridge, including current conditions and a bounded daily forecast. No additional public weather API key is required for the first version.
-- PC data: a curated list of up to six `sensor.*` entities exposed by Home Assistant (for example CPU load, CPU temperature, memory usage, root disk usage). If those entities do not exist in HA, exposing them in HA via Glances/system monitoring is a prerequisite, not ESP32 work.
-- Home data: a bounded combined list of approved HA sensors and already normalized Yandex Smart Home sensors, deduplicated and labeled by source. Start with read-only sensors only.
+## Home Assistant inventory on alex-center (observed 2026-12-18)
+
+Home Assistant runs in the `homeassistant` Docker container on `alex-center`; config is under `/var/lib/homeassistant`. It has 56 entities across 8 integrations. Relevant findings:
+
+- **Weather:** `weather.forecast_home_assistant` from the `met` integration (Met.no, device "Forecast"). Current state at inspection: `cloudy`, temperature 1.9 °C, humidity 95 %, pressure 1021 hPa, wind 20.2 km/h, cloud cover 100 %, dew point 1.1 °C, UV 0.4. Daily forecast is available through HA `weather.get_forecasts`.
+- **PC:** Glances integration at `192.168.31.77:61208` provides 37 entities. Recommended default PC cards (up to six, configurable):
+  - CPU usage: `sensor.192_168_31_77_cpu_usage` (%)
+  - CPU temperature: `sensor.192_168_31_77_tctl_temperature` or `_composite_temperature` (°C)
+  - GPU temperature: `sensor.192_168_31_77_amd_gpu_gpu_amd0_temperature` (°C)
+  - GPU load: `sensor.192_168_31_77_amd_gpu_gpu_amd0_processor_usage` (%)
+  - Memory usage: `sensor.192_168_31_77_memory_usage` (%)
+  - Root disk usage: `sensor.192_168_31_77_disk_usage` (%)
+  Additional available values include `_disk_used` (GiB), `_disk_free` (GiB), `_memory_use` (MiB), `_swap_usage` (%), GPU memory usage, CPU load average, and `wlo1` RX/TX. Some Glances entities are currently `unavailable` (`amn0_rx/tx`, `iwlwifi` temperature, GPU fan speed) and must render as unavailable, not zero.
+- **Home / smart-home sensors:** HA currently contains no ordinary room/smart-home sensors. Its non-PC entities are Sun, backup, Met.no weather, person, zone, shopping list, and Google Translate TTS. Yandex Smart Home sensors are not in HA; they exist on the RockServer side and must be combined there.
+- **HA → RockServer bridge state:** the `rockserver_bridge` custom component is installed and points to `wss://rockplatform.win/api/v1/integrations/home-assistant/connect`. RockServer recognizes `weather_entity = weather.forecast_home_assistant`, but the current allowlist returns `allowed_sensors = []`. The HA log shows repeated `RockServer bridge disconnected; retrying` messages; earlier logs also recorded `forecast refresh failed`. A direct WSS `integration.hello` probe succeeds and receives `integration.welcome`, so network/auth reach the server, but the live bridge does not currently stay connected long enough to confirm weather delivery. Restoring and live-verifying this bridge is a prerequisite (DASH-00A), not ESP32 work.
+
+## Product defaults and confirmed decisions
+
+- Tab order: `Radio`, `Weather`, `PC`, `Home`. **Tabs/shell are implemented first** (DASH-04) with placeholder screens, before data wiring and final screen content.
+- Boot screen: `Radio`. Staying on the active tab is allowed indefinitely; returning to Radio is always a manual one-tap action. No idle auto-return.
+- Weather source: the existing HA entity `weather.forecast_home_assistant` via the RockServer HA bridge; includes current conditions and a bounded daily forecast. If the bridge or forecast is unavailable, show stale/unavailable rather than hiding the condition.
+- PC data: the existing HA Glances entities listed above, with up to six curated cards per screen; the exact subset is server configurable.
+- Home data: a bounded combined list of approved HA sensors and RockServer-side Yandex Smart Home sensors. Each item must expose an explicit source (`home_assistant` or `yandex_smart_home`) plus a human-readable source label; preserve source attribution after merging and deduplication.
 - Card limits: at most 8 cards per tab, 128 characters per title/label, bounded numeric formatting and units. Larger lists require scrolling or server-side selection, not an unbounded payload.
 - Refresh: server-pushed snapshot updates over the existing authenticated device channel when available, plus a periodic resync (for example every 60 seconds) and explicit `updated_at`/freshness per section. A plain bounded polling endpoint is an acceptable fallback for the first integration.
 - Remote presentation: existing `display.show_view(sensor_grid)` and the voice command `покажи датчики` switch to the `Home` tab or show the same Home data as an explicit temporary view; do not maintain a second divergent dashboard implementation.
+- Swipe navigation is deferred; the first version must be fully usable through visible tabs.
 
 ## Work breakdown
 
@@ -45,18 +68,19 @@ Estimates are rough engineering estimates for one developer.
 
 | ID | Task | Repository | Estimate | Depends on |
 | --- | --- | --- | --- | --- |
-| DASH-00 | Confirm product defaults and freeze the dashboard DTO/transport contract | both | 0.5-1 d | - |
-| DASH-01 | Implement shared read model for weather, PC, and Home sections | `rockserver` | 1.5-2 d | DASH-00 |
+| DASH-00 | Confirm defaults and freeze the dashboard DTO/transport contract | both | 0.5-1 d | - |
+| DASH-04 | Refactor GUI shell first: four tabs, shared navigation, persistent mini-player, placeholder screens | `rock-esp32` | 2-3 d | DASH-00 |
+| DASH-00A | Restore and live-verify HA → RockServer weather/sensor bridge delivery | HA on `alex-center`, `rockserver` | 0.5-1 d | DASH-00 |
+| DASH-01 | Implement shared read model for weather, PC, and Home sections with source attribution | `rockserver` | 1.5-2 d | DASH-00, DASH-00A |
 | DASH-02 | Expose authenticated device-scoped dashboard snapshot and update delivery | `rockserver` | 1 d | DASH-01 |
 | DASH-03 | Add ESP32 dashboard data client, validation, cache, and freshness states | `rock-esp32` | 1-2 d | DASH-00, DASH-02 |
-| DASH-04 | Refactor GUI shell: four tabs, shared navigation, persistent mini-player | `rock-esp32` | 2-3 d | DASH-00 |
 | DASH-05 | Implement Weather screen | `rock-esp32` | 0.5-1 d | DASH-03, DASH-04 |
 | DASH-06 | Implement PC screen | `rock-esp32` | 0.5-1 d | DASH-03, DASH-04 |
-| DASH-07 | Implement Home sensors screen | `rock-esp32` | 0.5-1 d | DASH-03, DASH-04 |
+| DASH-07 | Implement Home sensors screen with per-item source labels | `rock-esp32` | 0.5-1 d | DASH-03, DASH-04 |
 | DASH-08 | Unify `display.show_view(sensor_grid)` and voice-driven sensor presentation | both | 0.5-1 d | DASH-07 |
 | DASH-09 | Verification, hardware acceptance, soak, docs, and release | both | 1-2 d | DASH-02, DASH-05..DASH-08 |
 
-Suggested parallel execution: server work DASH-01/02 can run alongside firmware shell refactor DASH-04. Total calendar time is roughly 1.5-2 weeks.
+Implementation order: `DASH-00` → `DASH-04` (tabs/shell first, with placeholders) → `DASH-00A` → `DASH-01` → `DASH-02` → `DASH-03` → `DASH-05`/`DASH-06`/`DASH-07` → `DASH-08` → `DASH-09`. DASH-00A and DASH-01 can run in parallel with DASH-04 after the contract is frozen. Total calendar time is roughly 1.5-2 weeks.
 
 ## Task details
 
@@ -69,7 +93,7 @@ Deliverables:
   - top-level sections `weather`, `pc`, `home`;
   - per-section `status` (`fresh`, `stale`, `unavailable`), `updated_at`, and optional `reason`;
   - weather current conditions plus bounded forecast periods with explicit units;
-  - bounded sensor card items with stable public ID, label, value, unit, `quality`, `freshness`, and optional source label;
+  - bounded sensor card items with stable public ID, label, value, unit, `quality`, `freshness`, required `source` (`home_assistant` or `yandex_smart_home`), human-readable `source_label`, and optional `group_label` (for example `PC` or room);
   - no native HA entity IDs, tokens, internal URLs, or secrets in device payloads.
 - Define DTO limits and state transitions (`loading`, `ready`, `stale`, `offline`, `empty`).
 - Add canonical fixtures shared by both repositories.
@@ -77,8 +101,23 @@ Deliverables:
 Acceptance:
 
 - Contract can represent all four tabs and the existing `sensor_grid` compatibility case.
+- Every item carries an explicit source sufficient to distinguish HA, Yandex, and PC/HA-derived data in the UI.
 - Every string, array, numeric value, and timestamp has a bound or validation rule.
 - No direct provider credentials or native external IDs are required by the device.
+
+### DASH-00A - Restore and live-verify HA → RockServer bridge
+
+Deliverables:
+
+- Diagnose the repeated `RockServer bridge disconnected; retrying` loop and the earlier `forecast refresh failed` warnings on `alex-center`.
+- Verify that RockServer receives fresh current weather and daily forecast for `weather.forecast_home_assistant`, and that the owner's allowed `sensor.*` selection (initially the chosen Glances PC entities and any HA home sensors) is stored and visible through the server read path.
+- Fix only bridge/selection issues; do not add a second weather provider or direct ESP32 integration.
+
+Acceptance:
+
+- The bridge stays connected through at least one forecast refresh interval and a reconnect test.
+- RockServer has fresh weather (current + forecast) and fresh values for the selected HA sensors.
+- The live check records which values are fresh versus stale/unavailable; no secrets or credentials are logged.
 
 ### DASH-01 - Shared RockServer read model
 
@@ -86,17 +125,19 @@ Deliverables:
 
 - Extract shared server-side reads for weather and allowlisted HA sensors from the existing browser account endpoints instead of duplicating logic in a new handler.
 - Build a normalized dashboard snapshot for the owner:
-  - weather section from the configured HA weather entity (current conditions and bounded daily forecast; reuse existing freshness/TTL rules);
-  - PC section from a configured subset of approved HA `sensor.*` entities;
-  - Home section from approved HA sensors and available normalized Yandex Smart Home sensors, with a bounded limit and explicit unavailable/stale states.
+  - weather section from `weather.forecast_home_assistant` delivered by the HA bridge (current conditions and bounded daily forecast; reuse existing freshness/TTL rules);
+  - PC section from the configured subset of HA Glances entities (default six listed above);
+  - Home section from approved HA sensors and available normalized Yandex Smart Home sensors, with a bounded limit and explicit unavailable/stale states;
+  - every returned sensor/item includes its source (`home_assistant` / `yandex_smart_home`) and human-readable source label so merged data never loses provenance.
 - Keep account/owner isolation, HA integration allowlist, revocation behavior, and existing stale-cache rules.
 - Do not invent zero values for unavailable/unknown measurements.
 
 Acceptance:
 
 - Snapshot is deterministic for a fixed fixture set and contains only approved entities for the requesting owner.
+- Mixed HA + Yandex fixtures retain distinct source fields/labels; duplicates are resolved explicitly without erasing the source of the winning value.
 - Revoked/disconnected HA integration and missing sensors produce explicit `unavailable`/`stale` states, not fabricated values.
-- Unit and contract tests cover fresh, stale, unavailable, partial, empty, foreign-owner, and over-limit cases.
+- Unit and contract tests cover fresh, stale, unavailable, partial, empty, foreign-owner, over-limit, and mixed-source cases.
 - Response size is bounded and independent of the total number of entities in HA.
 
 ### DASH-02 - Device-scoped delivery
@@ -134,18 +175,21 @@ Acceptance:
 
 ### DASH-04 - GUI shell, tabs, and persistent mini-player
 
+This task is implemented first after DASH-00, before data client and screen content.
+
 Deliverables:
 
 - Extend `rock_gui_view_mode_t`/the screen registry from the existing two views to the four top-level tabs: Radio, Weather, PC, Home. Keep Now Playing and Catalog as part of the Radio flow.
-- Add a touch-friendly tab bar (and optional swipe navigation as a second step, not the only navigation path).
+- Add a touch-friendly tab bar with visible tab targets; swipes are deferred until after tabs work and are never the only navigation path.
+- Add placeholder Weather, PC, and Home pages with explicit loading/unavailable states so tab navigation, layout, and player persistence can be tested before server integration.
 - Move or replicate the compact playback controls into a shared shell/mini-player so station name, playback state, and play/pause remain reachable on every tab.
 - Preserve search, keyboard layouts, catalog fetching, favorites, volume controls, and current error/overlay behavior.
 - Capture golden screenshots for the new shell and updated Now Playing/Catalog screens.
 
 Acceptance:
 
-- A user can switch all four tabs by touch and return to Radio in one action.
-- Play/pause and current station remain usable on Weather, PC, and Home.
+- A user can switch all four tabs by touch and return to Radio in one action; no automatic return to Radio occurs after idle.
+- Play/pause and current station remain usable on Weather, PC, and Home placeholders.
 - Switching tabs does not stop or restart audio, reset the catalog, or open/close the keyboard unexpectedly.
 - Existing Now Playing and Catalog acceptance tests remain green; memory/frame measurements stay within the project budget.
 - No UI callback performs network I/O or blocking work on the LVGL task.
@@ -154,7 +198,7 @@ Acceptance:
 
 Deliverables:
 
-- Render current conditions (location/city if provided, temperature, condition/icon, update time) and a compact bounded forecast (for example 2-3 periods).
+- Render current conditions from the HA weather entity `weather.forecast_home_assistant` via RockServer (temperature, condition/icon, humidity/pressure/wind if included, update time) and a compact bounded daily forecast (for example 2-3 periods).
 - Display section status: loading, fresh, stale, unavailable, empty/not configured, offline.
 - Match the existing RockCast palette, fonts, and 800x480 layout constraints.
 
@@ -162,6 +206,7 @@ Acceptance:
 
 - Golden screenshots exist for fresh, stale, unavailable, and offline states.
 - Values and units match the server contract; stale or unavailable data is visibly labeled and never shown as current.
+- If the current condition is available but the forecast is missing or stale, show the current condition with an explicit partial/forecast-unavailable state.
 - Text does not overflow or overlap at maximum allowed lengths.
 
 ### DASH-06 - PC screen
@@ -182,14 +227,14 @@ Acceptance:
 
 Deliverables:
 
-- Render a bounded grid/list of approved smart-home sensors with label, value, unit, and freshness.
-- Support mixed HA and Yandex sources if enabled, without exposing provider-native IDs or credentials.
+- Render a bounded grid/list of approved smart-home sensors with label, value, unit, freshness, and a visible source label on every card or explicit source group.
+- Combine HA and Yandex sensors in the same view while keeping each item's source distinguishable (`Home Assistant` / `Яндекс Дом`), without exposing provider-native IDs or credentials.
 - Handle empty allowlist, partial availability, stale readings, and offline server.
 
 Acceptance:
 
 - Golden screenshots cover populated, empty, stale, unavailable, and offline states.
-- Existing HA sensors and Yandex sensors can be distinguished by source label if both are included.
+- When both HA and Yandex sources are present, the user can tell which source each value came from; a merged list does not hide provenance.
 - The screen fits the bounded card limit without clipping touch targets or text.
 
 ### DASH-08 - Remote presentation and voice compatibility
@@ -226,9 +271,10 @@ Acceptance:
 
 ## Global acceptance criteria
 
-- Four tabs are reachable by touch; Radio remains the default and primary flow.
+- Four tabs are reachable by touch; Radio remains the default and primary flow. Return to Radio is manual only.
 - The persistent player works on every tab; changing tabs never interrupts audio.
 - All displayed data comes from RockServer; no ESP32-to-HA/Yandex/weather/PC direct traffic exists.
+- Home data can combine HA and Yandex sensors while every item still shows its source.
 - Fresh, stale, unavailable, empty, and offline states are distinguishable for every section.
 - No direct provider credentials, native HA entity IDs, or uncontrolled payloads are transmitted to the device or written to logs.
 - Existing Now Playing, Catalog, search, keyboard, voice, and `display.show_view` behavior has no regressions.
@@ -240,22 +286,27 @@ Acceptance:
 - Controlling switches/lights/actuators from the dashboard (read-only sensors only).
 - A user-facing dashboard editor or arbitrary widget layout.
 - Arbitrary number of sensor cards or unbounded lists.
-- New public weather API integration unless the HA weather source is rejected in DASH-00.
+- Adding a separate weather provider: MVP uses the existing `weather.forecast_home_assistant` from Home Assistant.
+- Swipe-based navigation in the first version (visible tabs first).
 
-## Open decisions to close in DASH-00
+## Decisions closed in DASH-00
 
-- [ ] Confirm the four-tab layout, order, default tab, and idle behavior.
-- [ ] Confirm the weather source: existing HA weather entity for MVP or a dedicated RockServer weather provider.
-- [ ] Confirm the exact PC metrics and verify each is available as an HA `sensor.*` entity; otherwise record the HA monitoring prerequisite.
-- [ ] Confirm whether the Home tab combines HA and Yandex sensors immediately or ships with HA only first.
-- [ ] Confirm refresh transport: push over the existing device channel versus bounded polling fallback.
+- [x] Layout/order/default: four tabs `Radio`, `Weather`, `PC`, `Home`; boot on `Radio`.
+- [x] Return after idle: manual only; no auto-return.
+- [x] Weather source: existing HA entity `weather.forecast_home_assistant` via the HA → RockServer bridge.
+- [x] PC metrics: existing HA Glances sensors; default six cards listed above, configurable.
+- [x] Home tab: combines HA and Yandex sensors with required per-item source attribution.
+- [x] Order: tabs/shell first (DASH-04), then data and screen content.
+- [x] Swipe navigation: deferred; tabs first.
+- [ ] Confirm refresh transport: push over the existing device channel versus bounded polling fallback (recommended: push + periodic resync).
 - [ ] Confirm whether `display.show_view(sensor_grid)` switches to the Home tab or opens a temporary view.
-- [ ] Confirm whether swipe navigation is required in the first release or deferred.
 
 ## Risks and mitigations
 
-- **GUI refactor regressions:** transport controls move out of Now Playing. Mitigation: land DASH-04 behind a clean view registry, keep golden screenshots and run existing Now Playing/Catalog checks after every step.
+- **HA bridge delivery is currently unhealthy:** the bridge repeatedly logs `disconnected; retrying` and the current RockServer allowlist reports zero sensors; earlier logs had forecast refresh failures. Mitigation: complete DASH-00A before Weather/PC/Home live acceptance and keep stale/unavailable states visible until fixed.
+- **GUI refactor regressions:** transport controls move out of Now Playing. Mitigation: land DASH-04 (tabs first) behind a clean view registry, keep golden screenshots and run existing Now Playing/Catalog checks after every step.
 - **Server data model churn:** browser endpoints may not be shaped for devices. Mitigation: freeze DTO in DASH-00 and reuse shared server services instead of copying endpoint logic.
-- **Missing PC metrics in HA:** this blocks meaningful PC cards. Mitigation: verify entity availability during DASH-00; add HA-side monitoring as an explicit prerequisite if missing.
+- **Source ambiguity in merged Home data:** HA and Yandex values could look alike. Mitigation: required `source`/`source_label` per item, visible source grouping/labels, and mixed-source contract fixtures.
+- **Missing or unavailable PC metrics:** some Glances entities are already `unavailable`. Mitigation: validate selected entities in DASH-00A/DASH-01 and render unavailable states rather than zero.
 - **Stale data shown as live:** risk of misleading values. Mitigation: contract-level freshness per section and mandatory UI labels for stale/unavailable states.
 - **Memory pressure on ESP32:** large JSON or LVGL objects. Mitigation: bounded payload/card limits, PSRAM budget check, stream/parse without allocations on the LVGL task, soak test.
