@@ -1443,8 +1443,9 @@ esp_err_t rock_source_update_bearer(const char *bearer)
     }
     // No source session has ever started: the stored bearer is dead config
     // that rock_source_start overwrites anyway, so there is nothing to refresh.
+    // Treat this as a successful no-op, not an error for the caller to report.
     if (!s_config_lock) {
-        return ESP_ERR_INVALID_STATE;
+        return ESP_OK;
     }
     xSemaphoreTake(s_config_lock, portMAX_DELAY);
     strncpy(s_upstream_bearer, bearer, sizeof(s_upstream_bearer) - 1);

@@ -187,7 +187,7 @@ GUI/platform-группа, audio/display/OTA-группа, Rust/FFI-группа
   очистка в `rock_source_stop` только когда feeder завершился — при
   таймауте join lingering-feeder ещё может читать буферы, а пропущенная
   очистка безвредна, т.к. start перезаписывает их; `rock_source_update_bearer`
-  до первого старта источника возвращает `ESP_ERR_INVALID_STATE`).
+  до первого старта источника — успешный no-op, т.к. обновлять нечего).
 - B6 — `in_buf`/`out_buf` в `stream_rx_task` аллоцируются в куче в прологе
   и освобождаются на всех выходах (`fail`/`cleanup`); `dec` перенесён в
   пролог (NULL-init) из-за goto-безопасности.

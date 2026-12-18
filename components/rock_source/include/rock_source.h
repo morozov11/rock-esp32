@@ -45,7 +45,8 @@ extern "C" {
 esp_err_t rock_source_start(const char *upstream_uri, const char *bearer);
 
 /**
- * Refresh the stored bearer for future upstream reconnects.
+ * Refresh the stored bearer for future upstream reconnects. Before the first
+ * rock_source_start() there is nothing to refresh; this is a successful no-op.
  */
 esp_err_t rock_source_update_bearer(const char *bearer);
 
