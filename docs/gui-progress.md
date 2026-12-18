@@ -80,6 +80,99 @@
 
 ![Home placeholder](dash04-home.png)
 
+## DASH-05 Weather screen
+
+- **Layout and widgets:** `rock_gui_views_weather.c` replaces the Weather placeholder
+  with a fixed Weather view inside the DASH-04 shell. Content occupies 768x281 px
+  (screen y 52..333), leaving the persistent player bar (y 345..409) and the tab bar
+  below untouched. A 40 px header carries the title, subtitle and status badge; the
+  231 px body is split into a 344 px current-conditions panel and a 412 px forecast
+  panel. Loading, unavailable, not-configured/empty and offline-without-cache states
+  use a full-width status card in the same body area. All LVGL objects are created
+  once in `gui_weather_build`; refreshes only update labels/styles under the LVGL
+  lock, create no objects and perform no network or blocking work.
+- **Current conditions:** `rock_gui_weather_apply.c` renders the bounded model from
+  `gui_dashboard_state_locked()`: condition label and FontAwesome weather glyph,
+  temperature with the server `units_temperature`, humidity (`units_humidity`), wind
+  (`units_wind_speed`), and local observation/update times derived from the RFC 3339
+  `current_observed_at`/`updated_at` tokens plus a mapped `reason` line. The DASH-01
+  contract has no pressure field, so pressure is not invented. Missing values from
+  `has_current_*` render as an em dash, never as zero; implausible/non-finite numbers
+  also render as an em dash instead of overflowing.
+- **Bounded daily forecast:** up to three rows show date, condition glyph/text, high
+  and low temperatures (`units_temperature`), and precipitation (`units_precipitation`,
+  `Осадки: ...`), using the same `—` placeholder for missing `has_*` fields. The
+  current panel and forecast panel carry independent freshness: a fresh current with
+  missing/unavailable forecast keeps the current values bright and shows an explicit
+  red `Недоступен` / `Прогноз недоступен` state in the forecast panel; a stale
+  forecast dims its rows and labels the panel `Устарел` / `Прогноз устарел`. Server
+  section status and transport state are combined so a non-`READY` transport or
+  `OFFLINE` session forces stale/offline presentation even when the cached section
+  still says `fresh`.
+- **Status labels and states:** loading (`Загрузка`, amber), fresh (`Актуально`,
+  green), stale (`Устарело`, amber), unavailable (`Недоступно`, red), not configured
+  (`Не настроено`, amber), empty (`Пусто`, muted) and offline (`Офлайн`, muted).
+  Stale/offline current values are dimmed and preceded by an explicit amber banner
+  (`Устарело • данные неактуальны` / `Офлайн • показан сохранённый кэш`); the badge,
+  banner and muted typography make cached values visibly non-current. Offline with a
+  cached snapshot keeps the last values readable; offline without a snapshot shows a
+  `Нет связи с RockServer` card. Unavailable cards map server reason/diagnostic codes
+  to Russian copy (e.g. `home_assistant_not_connected` → `Home Assistant не подключён`)
+  and never show fabricated measurements.
+- **Condition/unit mapping:** `rock_gui_weather_format.c` normalizes condition tokens
+  (case-insensitive, `-`/`_` ignored) and maps known values: `clear`/`sunny` → `Ясно`,
+  `clear-night` → `Ясно, ночь`, `partlycloudy` → `Переменная облачность`, `cloudy`/
+  `overcast` → `Облачно`, `fog`/`mist`/`haze` → `Туман`, `rain`/`rainy`/`showers`/
+  `drizzle` → `Дождь`/`Морось`, `pouring` → `Сильный дождь`, `lightning`/
+  `lightning-rainy`/`thunderstorm` → `Гроза`, `snow`/`snowy`/`hail`/`snowy-rainy` →
+  `Снег`/`Град`/`Снег с дождём`, `windy`/`wind` → `Ветер`, `exceptional` →
+  `Особые условия`. Unknown non-empty tokens are shown verbatim in a fixed-width
+  label with `LV_LABEL_LONG_DOT`, bounded by the 64-char contract limit; empty tokens
+  show `Нет данных`. All dynamic labels use fixed widths with dot truncation or
+  bounded wrap so maximum condition (64 chars), reason/unit strings and large numbers
+  cannot overlap or escape the panels.
+- **Fonts/icons:** the Inter 14/18/24 tables were regenerated with the repository's
+  existing `lv_font_conv` options plus the degree sign (U+00B0, required for the
+  contract `°C`/`°F` temperature units) and nine FontAwesome weather glyphs (sun, moon,
+  cloud, cloud-sun, wind, smog, cloud-rain, snowflake, cloud-bolt) merged into
+  Inter 18/24; the new macros are in `rock_fonts.h`. Existing icons and text-only PC/
+  Home placeholders are unchanged.
+- **Diagnostic fixtures and captures:** `CMD:UI:DASH:<STATE>` (`FRESH`, `STALE`,
+  `UNAVAILABLE`, `EMPTY`, `OFFLINE`, `LOADING`, `PARTIAL`, `FORECAST_STALE`, `MAX`)
+  calls `rock_gui_dashboard_debug.c`, which builds a bounded model in one lazily
+  allocated PSRAM block and pins it through a separate diagnostic publish path so a
+  live session update cannot race a screenshot; normal firmware never allocates or
+  calls this path. Golden captures below were taken from the ST7701 framebuffer via
+  `CMD:SCREENSHOT` on COM6 after an app-only flash of the final build. They are
+  **fixture-injected UI states, not live RockServer weather delivery**; the header
+  connectivity indicators reflect the capture-time link state. Live end-to-end
+  weather/HA delivery remains part of DASH-09. Fixture `MAX` uses a 64-char condition
+  token, 64-char reason, fractional RFC 3339 timestamps with an offset and large
+  bounded numbers to exercise truncation; all stay inside the panels.
+- **Verification:** `cargo test --offline --target x86_64-pc-windows-msvc` passed
+  37 unit tests and 24 device-control contract tests (no Rust changes in this step).
+  ESP-IDF 6.1 build succeeded: `build/rock_esp32.bin` is `0x2d32d0` bytes with
+  `0x51cd30` bytes (64%) free in the smallest app slot. The app image was flashed to
+  COM6 at `0x20000` with hash verification and used to capture the screenshots.
+
+### DASH-05 golden captures
+
+![Weather fresh: current conditions and 3-day forecast](dash05-weather-fresh.png)
+
+![Weather stale: dimmed values, banner and reason](dash05-weather-stale.png)
+
+![Weather unavailable: mapped Home Assistant reason](dash05-weather-unavailable.png)
+
+![Weather offline: cached snapshot marked offline](dash05-weather-offline.png)
+
+![Weather partial: fresh current with forecast unavailable](dash05-weather-partial.png)
+
+![Weather forecast stale: fresh current with stale forecast rows](dash05-weather-forecast-stale.png)
+
+![Weather empty/not configured](dash05-weather-empty.png)
+
+![Weather max-length text stress](dash05-weather-max.png)
+
 ## DASH-03 dashboard data client and cache
 
 - **Transport choice:** the ESP32 subscribes over the existing authenticated

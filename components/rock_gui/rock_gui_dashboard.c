@@ -11,15 +11,17 @@
 #include "esp_log.h"
 #include "esp_lvgl_port.h"
 
+#include <stdatomic.h>
 #include <string.h>
 
 static const char *TAG = "rock-gui";
 static rock_gui_dashboard_model_t *s_dashboard_state = NULL;
+// Serial diagnostic fixtures pin the captured state so a live session update
+// cannot race a golden screenshot. Normal firmware never sets this flag.
+static atomic_bool s_debug_hold = false;
 
-bool rock_gui_update_dashboard(const rock_gui_dashboard_model_t *state)
+static bool dashboard_commit_locked(const rock_gui_dashboard_model_t *state)
 {
-    if (!state) return false;
-    if (!lvgl_port_lock(500)) return false;
     if (!s_dashboard_state) {
         s_dashboard_state = heap_caps_calloc(1, sizeof(*s_dashboard_state),
                                              MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -31,8 +33,27 @@ bool rock_gui_update_dashboard(const rock_gui_dashboard_model_t *state)
         memcpy(s_dashboard_state, state, sizeof(*s_dashboard_state));
     }
     gui_dashboard_views_apply_state(state);
-    lvgl_port_unlock();
     return true;
+}
+
+bool rock_gui_update_dashboard(const rock_gui_dashboard_model_t *state)
+{
+    if (!state) return false;
+    if (atomic_load_explicit(&s_debug_hold, memory_order_relaxed)) return true;
+    if (!lvgl_port_lock(500)) return false;
+    bool applied = dashboard_commit_locked(state);
+    lvgl_port_unlock();
+    return applied;
+}
+
+bool gui_dashboard_debug_publish(const rock_gui_dashboard_model_t *state)
+{
+    if (!state) return false;
+    if (!lvgl_port_lock(500)) return false;
+    atomic_store_explicit(&s_debug_hold, true, memory_order_relaxed);
+    bool applied = dashboard_commit_locked(state);
+    lvgl_port_unlock();
+    return applied;
 }
 
 const rock_gui_dashboard_model_t *gui_dashboard_state_locked(void)

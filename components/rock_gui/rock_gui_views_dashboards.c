@@ -1,9 +1,11 @@
-// Placeholder Weather, PC and Home tabs introduced by DASH-04. They reserve
-// the final shell geometry (content above the persistent player bar) and show
-// an explicit unavailable/waiting state until the data client and real screens
-// land in DASH-05..07. No network or blocking work happens here.
+// Placeholder PC and Home tabs introduced by DASH-04. They reserve the final
+// shell geometry (content above the persistent player bar) and show an
+// explicit unavailable/waiting state until the real screens land in DASH-06/07.
+// The Weather screen lives in rock_gui_views_weather.c / rock_gui_weather_apply.c.
+// No network or blocking work happens here.
 
 #include "rock_gui_internal.h"
+#include "rock_gui_weather_internal.h"
 #include "rock_ui_tokens.h"
 #include "rock_fonts.h"
 
@@ -26,7 +28,6 @@ typedef struct {
     lv_obj_t *state_lbl;
 } dash_view_refs_t;
 
-static dash_view_refs_t s_weather;
 static dash_view_refs_t s_pc;
 static dash_view_refs_t s_home;
 
@@ -149,23 +150,6 @@ static void dash_build_view(dash_view_refs_t *refs, lv_obj_t *parent,
     lv_obj_set_style_text_color(detail_lbl, ROCK_COLOR_MUTED, 0);
 }
 
-void gui_weather_build(lv_obj_t *parent)
-{
-    dash_build_view(&s_weather, parent, "Погода", "Текущие условия и прогноз",
-                    "Экран-заглушка. Текущие условия и краткий прогноз появятся "
-                    "после подключения источника погоды на RockServer.");
-}
-
-void gui_weather_show(void)
-{
-    if (s_weather.view) lv_obj_remove_flag(s_weather.view, LV_OBJ_FLAG_HIDDEN);
-}
-
-void gui_weather_hide(void)
-{
-    if (s_weather.view) lv_obj_add_flag(s_weather.view, LV_OBJ_FLAG_HIDDEN);
-}
-
 void gui_pc_build(lv_obj_t *parent)
 {
     dash_build_view(&s_pc, parent, "ПК", "Метрики компьютера",
@@ -236,12 +220,10 @@ static void dash_apply_state(dash_view_refs_t *refs, rock_gui_dashboard_state_t 
 void gui_dashboard_views_apply_state(const rock_gui_dashboard_model_t *state)
 {
     if (!state) return;
-    static bool s_have_state = false;
-    static rock_gui_dashboard_state_t s_last_state = ROCK_GUI_DASHBOARD_STATE_LOADING;
-    if (s_have_state && s_last_state == state->state) return;
-    s_have_state = true;
-    s_last_state = state->state;
-    dash_apply_state(&s_weather, state->state);
+    // Content can change while the coarse transport state stays READY, so the
+    // whole model is applied on every publish (publishes happen only when the
+    // Rust client's UI-visible revision changes).
     dash_apply_state(&s_pc, state->state);
     dash_apply_state(&s_home, state->state);
+    gui_weather_apply_state(state);
 }

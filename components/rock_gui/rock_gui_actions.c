@@ -102,6 +102,8 @@ void rock_gui_trigger(const char *action)
         else if (!strcmp(action + 4, "HOME")) gui_switch_tab(ROCK_GUI_TAB_HOME);
     } else if (!strcmp(action, "STALE")) {
         rock_gui_mark_catalog_stale();
+    } else if (!strncmp(action, "DASH:", 5)) {
+        gui_dashboard_debug_apply(action + 5);
     } else if (!strcmp(action, "LOADMORE_ERR")) {
         gui_catalog_load_more_error();
     } else if (!strcmp(action, "CATALOG_EMPTY")) {

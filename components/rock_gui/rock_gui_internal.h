@@ -173,11 +173,12 @@ station_row_ui_t *gui_catalog_rows(void);
 size_t gui_catalog_rows_count(void);
 bool gui_catalog_trigger(const char *action);       // SEARCH, SEARCH:<query>, LOADMORE, CANCEL, SEARCH_CLEAR, BACK
 
-// ---- placeholder dashboard tabs (rock_gui_views_dashboards.c) ----
+// ---- dashboard tabs (weather in views_weather/weather_apply; PC/Home placeholders) ----
 
 void gui_weather_build(lv_obj_t *parent);
 void gui_weather_show(void);
 void gui_weather_hide(void);
+void gui_weather_apply_state(const rock_gui_dashboard_model_t *state);
 void gui_pc_build(lv_obj_t *parent);
 void gui_pc_show(void);
 void gui_pc_hide(void);
@@ -185,6 +186,10 @@ void gui_home_build(lv_obj_t *parent);
 void gui_home_show(void);
 void gui_home_hide(void);
 void gui_dashboard_views_apply_state(const rock_gui_dashboard_model_t *state);
+// Serial-diagnostic fixture injection for golden captures; caller holds the LVGL lock.
+bool gui_dashboard_debug_apply(const char *name);
+// Copies a diagnostic fixture and pins it against live dashboard publishes.
+bool gui_dashboard_debug_publish(const rock_gui_dashboard_model_t *state);
 
 // ---- stored dashboard model (rock_gui_dashboard.c); caller holds LVGL lock ----
 
