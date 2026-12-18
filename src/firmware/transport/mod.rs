@@ -7,8 +7,10 @@
 //! - `session`: session state machine and tick orchestrator.
 //! - `inbound`: server command execution and inbound protocol frames.
 //! - `gui_sink`: LVGL GUI event handlers (`GuiEventSink` implementation).
+//! - `dashboard`: DASH-03 device-control dashboard subscription bridge and GUI state publish.
 
 mod catalog;
+mod dashboard;
 mod favourites;
 mod gui_sink;
 mod inbound;
@@ -18,6 +20,11 @@ mod session;
 mod voice;
 
 pub(crate) use media::refresh_player;
+
+/// Marks the dashboard client offline when the device-control link/server is not up.
+pub(crate) fn dashboard_offline() {
+    dashboard::mark_offline();
+}
 
 use crate::device_control;
 use crate::firmware::platform;
@@ -108,6 +115,7 @@ fn session(token: &str, established: &mut bool) -> Result<(), ()> {
         s.tick_cast_pump()?;
         s.tick_pending_deadline();
         s.tick_network_check();
+        dashboard::tick();
 
         let len = platform::ws_receive(&mut s.frame, 50);
         if len < 0 {

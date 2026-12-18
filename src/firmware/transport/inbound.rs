@@ -28,7 +28,20 @@ impl Session {
         if inbound.kind == "device.resync_requested" {
             return self.publish_state();
         }
+        if inbound.kind == "dashboard.snapshot" || inbound.kind == "dashboard.unchanged" {
+            super::dashboard::handle_frame(&inbound, len as usize);
+            return Ok(());
+        }
         if inbound.kind == "command.result" || inbound.kind == "protocol.error" {
+            if inbound.kind == "protocol.error"
+                && let Some(code) = inbound
+                    .payload
+                    .get("error")
+                    .and_then(|error| error.get("code"))
+                    .and_then(Value::as_str)
+            {
+                super::dashboard::handle_protocol_error(code);
+            }
             let outcome = device_control::command_result_outcome(&inbound);
             if let Some((id, _)) = &self.pending {
                 let matches =

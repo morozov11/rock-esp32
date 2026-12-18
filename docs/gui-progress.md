@@ -80,6 +80,67 @@
 
 ![Home placeholder](dash04-home.png)
 
+## DASH-03 dashboard data client and cache
+
+- **Transport choice:** the ESP32 subscribes over the existing authenticated
+  device-control WebSocket (`dashboard.subscribe`, optional `if_none_match` with
+  the last accepted ETag), using the same short-lived device-session bearer token
+  already held by the control session (`/api/v1/devices/connect`). RockServer pushes
+  `dashboard.snapshot` only when content changes and `dashboard.unchanged`
+  otherwise, plus its 60 s periodic resync; snapshot assembly happens off the
+  server socket loop. The device does not perform HTTP polling in this step, so
+  dashboard refresh adds no blocking REST round trip to the session/offline loops.
+  The server's bounded HTTP endpoint (`GET /api/v1/device-control/dashboard` with
+  `If-None-Match`/304 and 20 burst / 60 per minute limits) remains available as a
+  fallback and is deliberately unused by the firmware.
+- **Rust module (`src/dashboard/`):** `model.rs` defines typed snapshot v1 models
+  bounded to 8 cards per PC/Home section, 3 forecast periods, 128-char labels,
+  64-char condition/reason/timestamp tokens, 16-char units, and 128-char public
+  IDs. `parse.rs`/`parse/fields.rs` strictly parse required and nullable fields,
+  reject unknown fields, enforce the strong `"sha256:<hex>"` ETag, RFC 3339
+  timestamps, finite/range-checked numbers, public card ID patterns (no native
+  `sensor.*`/HA/Yandex IDs), unit allowlists, and source-label provenance; every
+  rejection is a deterministic `DashboardError` static diagnostic. Limits are
+  16 KiB for a snapshot body and 20 KiB for a dashboard frame (oversized bodies are
+  rejected before caching). `protocol.rs` builds `dashboard.subscribe` and parses
+  `dashboard.snapshot`/`dashboard.unchanged` frames without cloning the payload.
+- **Cache, freshness, and states:** one `DashboardClient` state machine keeps only
+  the last valid `DeviceDashboardSnapshot` plus local content revision and
+  received/confirmed uptime timestamps; each section exposes server
+  `status`/`updated_at`/`reason`/`forecast_status` alongside receipt/confirmation
+  metadata. A new ETag replaces the cache (old strings are dropped), an unchanged
+  ETag or `dashboard.unchanged` only refreshes confirmation, and parse/oversize
+  errors preserve the last valid snapshot. GUI-visible states are `loading`,
+  `ready`, `stale`, `unavailable`, and `offline`. `ready` becomes `stale`
+  after 150 s without a server confirmation; subscription timeout is 30 s;
+  rejections/timeouts use bounded resubscribe backoff 5/15/30/60 s and reconnect
+  subscribes with the cached ETag. Session loss marks the cache `offline` and
+  keeps it for cached display. Starting a new session shows `loading` with no
+  cache or `stale` while revalidating an existing cache; `dashboard.unchanged`
+  never triggers a content redraw.
+- **GUI boundary:** the state machine and conversion run in the Rust device-control
+  session task, never the LVGL task. `platform::gui_update_dashboard` calls the new
+  additive C API `rock_gui_update_dashboard(const rock_gui_dashboard_model_t *)`;
+  the C side copies the fixed-size, explicitly bounded model under the existing
+  500 ms LVGL lock into one lazily allocated PSRAM block (one-time allocation,
+  no growing history) and maps the state onto the Weather/PC/Home placeholder
+  badges (`Загрузка`/`Готово`/`Устарело`/`Недоступно`/`Офлайн`). The publish
+  revision advances only on GUI-visible state or content changes, the ABI copy
+  uses one reused aligned heap buffer so no ~22 KiB temporary sits on the small
+  task stack, and a busy LVGL lock defers the publish to the next tick instead of
+  losing the state update. The full stored model and per-section freshness are
+  ready for the DASH-05..07 screens without touching network/provider endpoints.
+- **Only RockServer:** no ESP32 code calls Home Assistant, Yandex Smart Home,
+  weather, or PC endpoints; only the existing authenticated RockServer control
+  socket is used. Existing device-control commands, heartbeat/resync, voice,
+  catalog/favourites, and playback paths are unchanged.
+- **Verification:** `cargo test --offline --target x86_64-pc-windows-msvc`
+  passed 37 unit tests (11 new dashboard parse/state tests covering valid,
+  malformed, oversized, stale, empty, and reconnect cases) and 24 device-control
+  contract tests (3 new dashboard contract tests against canonical RockServer
+  fixtures). ESP-IDF 6.1 build succeeded: `build/rock_esp32.bin` is `0x2cdf50`
+  bytes with `0x5220b0` bytes (65%) free in the smallest app slot.
+
 ## Final audio spectrum
 
 The Now Playing spectrum is the final real-audio implementation. It is not a

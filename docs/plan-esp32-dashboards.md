@@ -298,7 +298,7 @@ Acceptance:
 - [x] Home tab: combines HA and Yandex sensors with required per-item source attribution.
 - [x] Order: tabs/shell first (DASH-04), then data and screen content.
 - [x] Swipe navigation: deferred; tabs first.
-- [ ] Confirm refresh transport: push over the existing device channel versus bounded polling fallback (recommended: push + periodic resync).
+- [x] Refresh transport: push over the existing device channel via `dashboard.subscribe` with `if_none_match`, plus the server's 60 s periodic resync; the bounded HTTP `If-None-Match`/304 endpoint remains a server fallback (DASH-03 subscribes over the existing authenticated control WebSocket).
 - [ ] Confirm whether `display.show_view(sensor_grid)` switches to the Home tab or opens a temporary view.
 
 ## Risks and mitigations

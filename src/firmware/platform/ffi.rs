@@ -47,6 +47,7 @@ unsafe extern "C" {
         muted: bool,
     );
     pub(crate) fn rock_gui_update_connectivity(rssi: c_int, wifi_connected: bool, server_connected: bool);
+    pub(crate) fn rock_gui_update_dashboard(state: *const RockGuiDashboardModel) -> bool;
     pub(crate) fn rock_gui_catalog_begin(
         items: *const RockGuiStationItem,
         count: usize,
@@ -196,4 +197,96 @@ pub(crate) struct RockUiEvent {
     pub evt_type: i32,
     pub text: [c_char; 513],
     pub value: i16,
+}
+
+// Mirrors rock_gui.h dashboard ABI (DASH-03): keep field order and array sizes in lockstep.
+
+pub(crate) const ROCK_GUI_DASHBOARD_MAX_ITEMS: usize = 8;
+pub(crate) const ROCK_GUI_DASHBOARD_MAX_FORECAST: usize = 3;
+pub(crate) const ROCK_GUI_DASHBOARD_ID_BYTES: usize = 129;
+pub(crate) const ROCK_GUI_DASHBOARD_LABEL_BYTES: usize = 513;
+pub(crate) const ROCK_GUI_DASHBOARD_TOKEN_BYTES: usize = 65;
+pub(crate) const ROCK_GUI_DASHBOARD_UNIT_BYTES: usize = 65;
+pub(crate) const ROCK_GUI_DASHBOARD_SOURCE_BYTES: usize = 65;
+pub(crate) const ROCK_GUI_DASHBOARD_ETAG_BYTES: usize = 80;
+
+#[repr(C)]
+#[allow(dead_code)]
+pub(crate) struct RockGuiDashboardCard {
+    pub id: [c_char; ROCK_GUI_DASHBOARD_ID_BYTES],
+    pub label: [c_char; ROCK_GUI_DASHBOARD_LABEL_BYTES],
+    pub unit: [c_char; ROCK_GUI_DASHBOARD_UNIT_BYTES],
+    pub source_label: [c_char; ROCK_GUI_DASHBOARD_SOURCE_BYTES],
+    pub group_label: [c_char; ROCK_GUI_DASHBOARD_LABEL_BYTES],
+    pub value: f64,
+    pub has_value: bool,
+    pub quality: c_int,
+    pub freshness: c_int,
+    pub source: c_int,
+}
+
+#[repr(C)]
+#[allow(dead_code)]
+pub(crate) struct RockGuiDashboardForecast {
+    pub datetime: [c_char; ROCK_GUI_DASHBOARD_TOKEN_BYTES],
+    pub condition: [c_char; ROCK_GUI_DASHBOARD_TOKEN_BYTES],
+    pub temperature: f64,
+    pub has_temperature: bool,
+    pub templow: f64,
+    pub has_templow: bool,
+    pub precipitation: f64,
+    pub has_precipitation: bool,
+}
+
+#[repr(C)]
+#[allow(dead_code)]
+pub(crate) struct RockGuiDashboardWeather {
+    pub status: c_int,
+    pub updated_at: [c_char; ROCK_GUI_DASHBOARD_TOKEN_BYTES],
+    pub reason: [c_char; ROCK_GUI_DASHBOARD_TOKEN_BYTES],
+    pub forecast_status: c_int,
+    pub units_temperature: [c_char; ROCK_GUI_DASHBOARD_UNIT_BYTES],
+    pub units_humidity: [c_char; ROCK_GUI_DASHBOARD_UNIT_BYTES],
+    pub units_wind_speed: [c_char; ROCK_GUI_DASHBOARD_UNIT_BYTES],
+    pub units_precipitation: [c_char; ROCK_GUI_DASHBOARD_UNIT_BYTES],
+    pub has_current: bool,
+    pub current_condition: [c_char; ROCK_GUI_DASHBOARD_TOKEN_BYTES],
+    pub current_observed_at: [c_char; ROCK_GUI_DASHBOARD_TOKEN_BYTES],
+    pub current_temperature: f64,
+    pub has_current_temperature: bool,
+    pub current_humidity: f64,
+    pub has_current_humidity: bool,
+    pub current_wind_speed: f64,
+    pub has_current_wind_speed: bool,
+    pub forecast_count: u32,
+    pub forecast: [RockGuiDashboardForecast; ROCK_GUI_DASHBOARD_MAX_FORECAST],
+}
+
+#[repr(C)]
+#[allow(dead_code)]
+pub(crate) struct RockGuiDashboardSensorSection {
+    pub status: c_int,
+    pub updated_at: [c_char; ROCK_GUI_DASHBOARD_TOKEN_BYTES],
+    pub reason: [c_char; ROCK_GUI_DASHBOARD_TOKEN_BYTES],
+    pub item_count: u32,
+    pub items: [RockGuiDashboardCard; ROCK_GUI_DASHBOARD_MAX_ITEMS],
+}
+
+#[repr(C)]
+#[allow(dead_code)]
+pub(crate) struct RockGuiDashboardModel {
+    pub state: c_int,
+    pub diagnostic: [c_char; ROCK_GUI_DASHBOARD_TOKEN_BYTES],
+    pub has_snapshot: bool,
+    pub has_etag: bool,
+    pub content_revision: u32,
+    pub server_revision: u64,
+    pub etag: [c_char; ROCK_GUI_DASHBOARD_ETAG_BYTES],
+    pub snapshot_version: u32,
+    pub generated_at: [c_char; ROCK_GUI_DASHBOARD_TOKEN_BYTES],
+    pub received_at_ms: u64,
+    pub confirmed_at_ms: u64,
+    pub weather: RockGuiDashboardWeather,
+    pub pc: RockGuiDashboardSensorSection,
+    pub home: RockGuiDashboardSensorSection,
 }

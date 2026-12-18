@@ -26,6 +26,11 @@ pub(crate) use gui::{
 };
 #[allow(unused_imports)]
 pub(crate) use gui::gui_set_browse_stations;
+pub(crate) use gui::gui_update_dashboard;
+pub(crate) use ffi::{
+    RockGuiDashboardCard, RockGuiDashboardModel, RockGuiDashboardSensorSection,
+    RockGuiDashboardWeather, ROCK_GUI_DASHBOARD_MAX_FORECAST, ROCK_GUI_DASHBOARD_MAX_ITEMS,
+};
 pub(crate) use http::{
     get, log_msg, post, post_sync, ws_log_heartbeat_timeout, ws_log_rx_frame, ws_receive, ws_send, ws_start,
     ws_stop,

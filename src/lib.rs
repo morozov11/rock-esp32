@@ -2,6 +2,8 @@
 /// both `device_control` and `firmware` on host and espidf builds.
 pub mod abi;
 
+/// Bounded dashboard snapshot client models, parser, cache, and freshness state.
+pub mod dashboard;
 pub mod device_control;
 #[cfg(target_os = "espidf")]
 pub mod presentation;

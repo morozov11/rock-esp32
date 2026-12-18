@@ -13,7 +13,11 @@ mod transport;
 pub(crate) fn update_link_indicator(server_up: bool) {
     let rssi = platform::wifi_rssi();
     let wifi_up = rssi != -128;
-    platform::gui_update_connectivity(rssi, wifi_up, server_up && wifi_up);
+    let linked = server_up && wifi_up;
+    platform::gui_update_connectivity(rssi, wifi_up, linked);
+    if !linked {
+        transport::dashboard_offline();
+    }
 }
 
 /// Every user-visible volume change funnels through here: hardware first,

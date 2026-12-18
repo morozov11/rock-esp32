@@ -7,6 +7,7 @@ idf_component_register(
         "rock_gui_overlay_api.c"
         "rock_gui_voice.c"
         "rock_gui_cast_api.c"
+        "rock_gui_dashboard.c"
         "rock_gui_widgets.c"
         "rock_gui_overlay.c"
         "rock_gui_icons.c"

@@ -184,6 +184,11 @@ void gui_pc_hide(void);
 void gui_home_build(lv_obj_t *parent);
 void gui_home_show(void);
 void gui_home_hide(void);
+void gui_dashboard_views_apply_state(const rock_gui_dashboard_model_t *state);
+
+// ---- stored dashboard model (rock_gui_dashboard.c); caller holds LVGL lock ----
+
+const rock_gui_dashboard_model_t *gui_dashboard_state_locked(void);
 
 // ---- virtual keyboard (rock_gui_keyboard.c) ----
 

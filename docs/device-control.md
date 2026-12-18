@@ -53,6 +53,19 @@ Firmware version reporting uses only the compile-time Cargo package version afte
 protocol's 64-byte printable-ASCII bound. It never includes a branch name, build path, environment
 variable, credential, or arbitrary Git metadata.
 
+## Dashboard subscription (DASH-03)
+
+After device registration the firmware may send `dashboard.subscribe` (optionally
+with the ETag of its last valid snapshot as `if_none_match`) on the same
+authenticated control socket; RockServer replies with `dashboard.snapshot` when
+content changes, `dashboard.unchanged` when the device ETag already matches, and
+resynchronizes subscribed sockets every 60 s. The ESP32 parser is bounded to a
+16 KiB snapshot body and 20 KiB dashboard frame, keeps only the last valid
+snapshot in RAM, rejects malformed/oversized payloads with a static diagnostic,
+and publishes `loading`/`ready`/`stale`/`unavailable`/`offline` state plus the
+bounded model to the GUI outside the LVGL task. No direct Home Assistant,
+Yandex Smart Home, weather, or PC endpoint is contacted by the device.
+
 ## Configuration
 
 `sdkconfig` is ignored by Git. It contains the local Wi-Fi SSID/password, RockServer HTTPS base URL,

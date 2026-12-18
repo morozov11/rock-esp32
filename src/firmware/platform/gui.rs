@@ -117,6 +117,10 @@ pub(crate) fn gui_update_connectivity(rssi: i32, wifi: bool, server: bool) {
     unsafe { rock_gui_update_connectivity(rssi, wifi, server) };
 }
 
+pub(crate) fn gui_update_dashboard(state: &RockGuiDashboardModel) -> bool {
+    unsafe { rock_gui_update_dashboard(state as *const RockGuiDashboardModel) }
+}
+
 fn convert_stations(
     stations: &[crate::device_control::catalog::DeviceStationDto],
 ) -> Vec<RockGuiStationItem> {

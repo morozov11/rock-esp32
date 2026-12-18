@@ -20,9 +20,15 @@
 _Static_assert(DASH_CONTENT_HEIGHT > DASH_HEADER_HEIGHT + DASH_HEADER_GAP,
                "placeholder content must fit above the persistent player bar");
 
-static lv_obj_t *s_weather_view;
-static lv_obj_t *s_pc_view;
-static lv_obj_t *s_home_view;
+typedef struct {
+    lv_obj_t *view;
+    lv_obj_t *state_dot;
+    lv_obj_t *state_lbl;
+} dash_view_refs_t;
+
+static dash_view_refs_t s_weather;
+static dash_view_refs_t s_pc;
+static dash_view_refs_t s_home;
 
 static lv_obj_t *dash_container(lv_obj_t *parent)
 {
@@ -33,7 +39,7 @@ static lv_obj_t *dash_container(lv_obj_t *parent)
     return obj;
 }
 
-static void dash_build_view(lv_obj_t **view_out, lv_obj_t *parent,
+static void dash_build_view(dash_view_refs_t *refs, lv_obj_t *parent,
                             const char *title, const char *subtitle,
                             const char *message)
 {
@@ -41,7 +47,7 @@ static void dash_build_view(lv_obj_t **view_out, lv_obj_t *parent,
     lv_obj_set_size(view, 800, ROCK_CONTENT_HEIGHT);
     lv_obj_set_pos(view, 0, 0);
     lv_obj_add_flag(view, LV_OBJ_FLAG_HIDDEN);
-    *view_out = view;
+    refs->view = view;
 
     lv_obj_t *content = dash_container(view);
     lv_obj_set_size(content, 768, DASH_CONTENT_HEIGHT);
@@ -87,11 +93,13 @@ static void dash_build_view(lv_obj_t **view_out, lv_obj_t *parent,
     lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_bg_color(dot, ROCK_COLOR_WARN, 0);
     lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
+    refs->state_dot = dot;
 
     lv_obj_t *state_lbl = lv_label_create(badge);
     lv_label_set_text(state_lbl, "Недоступно");
     lv_obj_set_style_text_font(state_lbl, &font_inter_14, 0);
     lv_obj_set_style_text_color(state_lbl, ROCK_COLOR_WARN, 0);
+    refs->state_lbl = state_lbl;
 
     // Placeholder card: unavailable/loading copy, no fake measurements.
     lv_obj_t *card = lv_obj_create(content);
@@ -143,51 +151,97 @@ static void dash_build_view(lv_obj_t **view_out, lv_obj_t *parent,
 
 void gui_weather_build(lv_obj_t *parent)
 {
-    dash_build_view(&s_weather_view, parent, "Погода", "Текущие условия и прогноз",
+    dash_build_view(&s_weather, parent, "Погода", "Текущие условия и прогноз",
                     "Экран-заглушка. Текущие условия и краткий прогноз появятся "
                     "после подключения источника погоды на RockServer.");
 }
 
 void gui_weather_show(void)
 {
-    if (s_weather_view) lv_obj_remove_flag(s_weather_view, LV_OBJ_FLAG_HIDDEN);
+    if (s_weather.view) lv_obj_remove_flag(s_weather.view, LV_OBJ_FLAG_HIDDEN);
 }
 
 void gui_weather_hide(void)
 {
-    if (s_weather_view) lv_obj_add_flag(s_weather_view, LV_OBJ_FLAG_HIDDEN);
+    if (s_weather.view) lv_obj_add_flag(s_weather.view, LV_OBJ_FLAG_HIDDEN);
 }
 
 void gui_pc_build(lv_obj_t *parent)
 {
-    dash_build_view(&s_pc_view, parent, "ПК", "Метрики компьютера",
+    dash_build_view(&s_pc, parent, "ПК", "Метрики компьютера",
                     "Экран-заглушка. Процессор, память, температуры и диски "
                     "появятся после подключения данных компьютера на RockServer.");
 }
 
 void gui_pc_show(void)
 {
-    if (s_pc_view) lv_obj_remove_flag(s_pc_view, LV_OBJ_FLAG_HIDDEN);
+    if (s_pc.view) lv_obj_remove_flag(s_pc.view, LV_OBJ_FLAG_HIDDEN);
 }
 
 void gui_pc_hide(void)
 {
-    if (s_pc_view) lv_obj_add_flag(s_pc_view, LV_OBJ_FLAG_HIDDEN);
+    if (s_pc.view) lv_obj_add_flag(s_pc.view, LV_OBJ_FLAG_HIDDEN);
 }
 
 void gui_home_build(lv_obj_t *parent)
 {
-    dash_build_view(&s_home_view, parent, "Дом", "Датчики умного дома",
+    dash_build_view(&s_home, parent, "Дом", "Датчики умного дома",
                     "Экран-заглушка. Датчики Home Assistant и Яндекс Дом "
                     "появятся после подключения данных умного дома на RockServer.");
 }
 
 void gui_home_show(void)
 {
-    if (s_home_view) lv_obj_remove_flag(s_home_view, LV_OBJ_FLAG_HIDDEN);
+    if (s_home.view) lv_obj_remove_flag(s_home.view, LV_OBJ_FLAG_HIDDEN);
 }
 
 void gui_home_hide(void)
 {
-    if (s_home_view) lv_obj_add_flag(s_home_view, LV_OBJ_FLAG_HIDDEN);
+    if (s_home.view) lv_obj_add_flag(s_home.view, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void dash_apply_state(dash_view_refs_t *refs, rock_gui_dashboard_state_t state)
+{
+    if (!refs->state_lbl) return;
+    const char *label;
+    lv_color_t color;
+    switch (state) {
+        case ROCK_GUI_DASHBOARD_STATE_LOADING:
+            label = "Загрузка";
+            color = ROCK_COLOR_WARN;
+            break;
+        case ROCK_GUI_DASHBOARD_STATE_READY:
+            label = "Готово";
+            color = ROCK_COLOR_GREEN;
+            break;
+        case ROCK_GUI_DASHBOARD_STATE_STALE:
+            label = "Устарело";
+            color = ROCK_COLOR_WARN;
+            break;
+        case ROCK_GUI_DASHBOARD_STATE_OFFLINE:
+            label = "Офлайн";
+            color = ROCK_COLOR_MUTED;
+            break;
+        case ROCK_GUI_DASHBOARD_STATE_UNAVAILABLE:
+        default:
+            label = "Недоступно";
+            color = ROCK_COLOR_ERROR;
+            break;
+    }
+    lv_label_set_text(refs->state_lbl, label);
+    lv_obj_set_style_text_color(refs->state_lbl, color, 0);
+    if (refs->state_dot) lv_obj_set_style_bg_color(refs->state_dot, color, 0);
+}
+
+void gui_dashboard_views_apply_state(const rock_gui_dashboard_model_t *state)
+{
+    if (!state) return;
+    static bool s_have_state = false;
+    static rock_gui_dashboard_state_t s_last_state = ROCK_GUI_DASHBOARD_STATE_LOADING;
+    if (s_have_state && s_last_state == state->state) return;
+    s_have_state = true;
+    s_last_state = state->state;
+    dash_apply_state(&s_weather, state->state);
+    dash_apply_state(&s_pc, state->state);
+    dash_apply_state(&s_home, state->state);
 }

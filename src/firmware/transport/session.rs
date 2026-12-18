@@ -103,6 +103,7 @@ impl Session {
         platform::gui_start()?;
         update_link_indicator(true);
         s.update_gui();
+        super::dashboard::session_started();
         s.device_id = platform::identity_load().ok_or(())?.0;
         Ok(s)
     }

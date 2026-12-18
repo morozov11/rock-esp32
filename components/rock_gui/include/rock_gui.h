@@ -67,6 +67,129 @@ typedef struct {
     int16_t value;
 } rock_ui_event_t;
 
+// DASH-03: bounded dashboard snapshot delivered from the Rust client to the GUI layer.
+// The model is intentionally fixed-size and copy-only at this boundary: the Rust session task
+// builds one value on its own heap, and the GUI copies it under the LVGL lock so no pointer,
+// allocator, or session lifetime is shared with the LVGL task.
+#define ROCK_GUI_DASHBOARD_MAX_ITEMS 8
+#define ROCK_GUI_DASHBOARD_MAX_FORECAST 3
+#define ROCK_GUI_DASHBOARD_ID_BYTES 129      // 128 ASCII public-id chars + NUL
+#define ROCK_GUI_DASHBOARD_LABEL_BYTES 513   // 128 UTF-8 chars (up to 4 bytes each) + NUL
+#define ROCK_GUI_DASHBOARD_TOKEN_BYTES 65    // 64 ASCII token/timestamp/reason chars + NUL
+#define ROCK_GUI_DASHBOARD_UNIT_BYTES 65     // 16 UTF-8 chars (up to 4 bytes each) + NUL
+#define ROCK_GUI_DASHBOARD_SOURCE_BYTES 65   // bounded human-readable source label + NUL
+#define ROCK_GUI_DASHBOARD_ETAG_BYTES 80     // 73-char strong ETag + NUL headroom
+
+typedef enum {
+    ROCK_GUI_DASHBOARD_STATE_LOADING = 0,
+    ROCK_GUI_DASHBOARD_STATE_READY = 1,
+    ROCK_GUI_DASHBOARD_STATE_STALE = 2,
+    ROCK_GUI_DASHBOARD_STATE_UNAVAILABLE = 3,
+    ROCK_GUI_DASHBOARD_STATE_OFFLINE = 4
+} rock_gui_dashboard_state_t;
+
+typedef enum {
+    ROCK_GUI_DASHBOARD_SECTION_FRESH = 0,
+    ROCK_GUI_DASHBOARD_SECTION_STALE = 1,
+    ROCK_GUI_DASHBOARD_SECTION_UNAVAILABLE = 2
+} rock_gui_dashboard_section_status_t;
+
+typedef enum {
+    ROCK_GUI_DASHBOARD_QUALITY_OK = 0,
+    ROCK_GUI_DASHBOARD_QUALITY_UNKNOWN = 1,
+    ROCK_GUI_DASHBOARD_QUALITY_UNAVAILABLE = 2
+} rock_gui_dashboard_quality_t;
+
+typedef enum {
+    ROCK_GUI_DASHBOARD_FRESHNESS_FRESH = 0,
+    ROCK_GUI_DASHBOARD_FRESHNESS_STALE = 1,
+    ROCK_GUI_DASHBOARD_FRESHNESS_UNAVAILABLE = 2
+} rock_gui_dashboard_freshness_t;
+
+typedef enum {
+    ROCK_GUI_DASHBOARD_SOURCE_HOME_ASSISTANT = 0,
+    ROCK_GUI_DASHBOARD_SOURCE_YANDEX_SMART_HOME = 1
+} rock_gui_dashboard_source_t;
+
+typedef struct {
+    char id[ROCK_GUI_DASHBOARD_ID_BYTES];
+    char label[ROCK_GUI_DASHBOARD_LABEL_BYTES];
+    char unit[ROCK_GUI_DASHBOARD_UNIT_BYTES];
+    char source_label[ROCK_GUI_DASHBOARD_SOURCE_BYTES];
+    char group_label[ROCK_GUI_DASHBOARD_LABEL_BYTES];
+    double value;
+    bool has_value;
+    rock_gui_dashboard_quality_t quality;
+    rock_gui_dashboard_freshness_t freshness;
+    rock_gui_dashboard_source_t source;
+} rock_gui_dashboard_card_t;
+
+typedef struct {
+    char datetime[ROCK_GUI_DASHBOARD_TOKEN_BYTES];
+    char condition[ROCK_GUI_DASHBOARD_TOKEN_BYTES];
+    double temperature;
+    bool has_temperature;
+    double templow;
+    bool has_templow;
+    double precipitation;
+    bool has_precipitation;
+} rock_gui_dashboard_forecast_t;
+
+typedef struct {
+    rock_gui_dashboard_section_status_t status;
+    char updated_at[ROCK_GUI_DASHBOARD_TOKEN_BYTES];
+    char reason[ROCK_GUI_DASHBOARD_TOKEN_BYTES];
+    rock_gui_dashboard_section_status_t forecast_status;
+    char units_temperature[ROCK_GUI_DASHBOARD_UNIT_BYTES];
+    char units_humidity[ROCK_GUI_DASHBOARD_UNIT_BYTES];
+    char units_wind_speed[ROCK_GUI_DASHBOARD_UNIT_BYTES];
+    char units_precipitation[ROCK_GUI_DASHBOARD_UNIT_BYTES];
+    bool has_current;
+    char current_condition[ROCK_GUI_DASHBOARD_TOKEN_BYTES];
+    char current_observed_at[ROCK_GUI_DASHBOARD_TOKEN_BYTES];
+    double current_temperature;
+    bool has_current_temperature;
+    double current_humidity;
+    bool has_current_humidity;
+    double current_wind_speed;
+    bool has_current_wind_speed;
+    uint32_t forecast_count;
+    rock_gui_dashboard_forecast_t forecast[ROCK_GUI_DASHBOARD_MAX_FORECAST];
+} rock_gui_dashboard_weather_t;
+
+typedef struct {
+    rock_gui_dashboard_section_status_t status;
+    char updated_at[ROCK_GUI_DASHBOARD_TOKEN_BYTES];
+    char reason[ROCK_GUI_DASHBOARD_TOKEN_BYTES];
+    uint32_t item_count;
+    rock_gui_dashboard_card_t items[ROCK_GUI_DASHBOARD_MAX_ITEMS];
+} rock_gui_dashboard_sensor_section_t;
+
+typedef struct {
+    rock_gui_dashboard_state_t state;
+    char diagnostic[ROCK_GUI_DASHBOARD_TOKEN_BYTES];
+    bool has_snapshot;
+    bool has_etag;
+    uint32_t content_revision;
+    uint64_t server_revision;
+    char etag[ROCK_GUI_DASHBOARD_ETAG_BYTES];
+    uint32_t snapshot_version;
+    char generated_at[ROCK_GUI_DASHBOARD_TOKEN_BYTES];
+    uint64_t received_at_ms;
+    uint64_t confirmed_at_ms;
+    rock_gui_dashboard_weather_t weather;
+    rock_gui_dashboard_sensor_section_t pc;
+    rock_gui_dashboard_sensor_section_t home;
+} rock_gui_dashboard_model_t;
+
+/**
+ * Copy one bounded dashboard snapshot/state into the GUI-owned dashboard model.
+ * Safe from the Rust session task: it takes the LVGL port lock briefly and only updates the
+ * stored model and placeholder state badges; all UI redraws stay on the LVGL task.
+ * Returns false when the LVGL port lock was not acquired so the caller can retry the publish.
+ */
+bool rock_gui_update_dashboard(const rock_gui_dashboard_model_t *state);
+
 /**
  * Initializes and displays the native RockCast radio GUI on the ST7701 display.
  * Creates the Shell (Header, Viewport, Ticker), initializes the Now-Playing
