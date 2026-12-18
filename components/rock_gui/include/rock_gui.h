@@ -185,8 +185,8 @@ typedef struct {
 /**
  * Copy one bounded dashboard snapshot/state into the GUI-owned dashboard model.
  * Safe from the Rust session task: it takes the LVGL port lock briefly and updates the
- * stored model plus the dashboard screens (DASH-05 Weather, DASH-06 PC, Home placeholder
- * state badge); all UI redraws stay on the LVGL task.
+ * stored model plus the dashboard screens (DASH-05 Weather, DASH-06 PC, DASH-07 Home);
+ * all UI redraws stay on the LVGL task.
  * Returns false when the LVGL port lock was not acquired so the caller can retry the publish.
  */
 bool rock_gui_update_dashboard(const rock_gui_dashboard_model_t *state);

@@ -266,6 +266,120 @@
 
 ![PC max-length text stress: eight cards and large values](dash06-pc-max.png)
 
+## DASH-07 Home sensors screen
+
+- **Layout and widgets:** `rock_gui_views_home.c` replaces the Home placeholder
+  with the real smart-home screen inside the DASH-04 shell (the placeholder
+  code in `rock_gui_views_dashboards.c` is now only the Weather/PC/Home apply
+  dispatcher). Content occupies 768x281 px (screen y 52..333), leaving the
+  persistent player bar (y 345..409) and tab bar untouched. A 40 px header
+  carries the `Дом` title, `Датчики умного дома` subtitle and section status
+  badge; the 231 px body is a 24 px freshness/info banner, a 6 px gap and a
+  201 px card grid. Up to six cards (the mixed default) use a 3x2 grid at
+  249x96 px with 10 px column gap; 7-8 cards switch to a 4x2 grid at 186x96 px
+  with 8 px gap, so all `ROCK_GUI_DASHBOARD_MAX_ITEMS` (8) cards fit above the
+  player bar without clipping; larger `item_count` values are clamped to 8.
+  Each card has four fixed bounded rows inside 88 px of inner height: server
+  `label` (Inter 18, dot-truncated), `value` + `unit` (Inter 24, switching to
+  Inter 18 for numbers longer than 6 characters; measured unit capped and
+  dot-truncated, with the numeric value given width priority), per-card
+  freshness/quality status (colored dot + Inter 14 text) and the source row
+  (colored provenance pill + optional `group_label` room/name, dot-truncated).
+  All eight card widgets and the state card are created once in
+  `gui_home_build`; updates only touch labels/styles/geometry under the LVGL
+  lock, create no objects and perform no network or blocking work.
+- **Source provenance (HA vs Yandex):** every card always renders its source
+  badge, including stale, offline, unknown and unavailable cards. The visible
+  text comes from the server `source_label` (`Home Assistant` / `Яндекс Дом`)
+  and falls back to the approved source enum (`home_assistant` /
+  `yandex_smart_home`) when the label is empty; no native provider IDs, tokens
+  or credentials are displayed. Home Assistant cards use a green dot/pill
+  accent, Yandex Smart Home cards use the orange accent, and Yandex room/name
+  `group_label` is shown next to the pill, so merged lists never hide which
+  source produced a value. Mixed, HA-only and Yandex-only fixtures cover both
+  sources and the enum fallback.
+- **Card content, formatting and missing values:** `rock_gui_home_format.c`
+  formats finite values with adaptive precision (2 decimals below 10000,
+  1 decimal below 100000, no decimals above, trailing zeroes trimmed) and
+  maps reason codes to Russian copy: `no_home_sensors` → датчики дома не
+  выбраны, `home_assistant_not_connected` → Home Assistant не подключён,
+  `yandex_reconnect_required` → требуется переподключить Яндекс Дом,
+  `yandex_storage_unavailable` / `yandex_unavailable` / `partial_data` /
+  `stale_observation` / `sensors_unavailable`, plus shared timeout/transport
+  diagnostics. Missing `has_value`, non-finite/out-of-range numbers, unknown
+  quality and unavailable freshness render as `—` with an explicit
+  `Неизвестно`/`Недоступно` status and hide the unit — never as zero or an
+  invented value. The section `updated_at` RFC 3339 token is formatted as
+  local `DD.MM HH:MM`.
+- **Per-card and section states:** fresh cards show a green dot and
+  `Актуально`; stale cards are dimmed with an amber border/dot and `Устарело`;
+  unavailable cards show `—` / red `Недоступно`; unknown quality shows `—` /
+  amber `Неизвестно`; cached cards while offline are dimmed and labeled
+  `Офлайн` (real unavailable/unknown statuses are preserved). The header badge
+  follows the Weather/PC style: `Актуально`, `Частично`, `Устарело`,
+  `Офлайн`, `Загрузка`, `Не настроено`, `Пусто`, `Недоступно`. The banner
+  shows `Обновлено: <time> • датчиков: N`, `Частично • <reason>`,
+  `Устарело • <reason>`, or `Офлайн • показан сохранённый кэш`. Partial data
+  (server `partial_data` or any degraded card in a fresh section) marks the
+  section `Частично` while each card keeps its real status. Loading,
+  unavailable, empty allowlist/not configured (`no_home_sensors`) and
+  offline-without-cache use the full-width status card with mapped copy;
+  offline with a cached snapshot keeps the cards readable with explicit
+  offline dimming/banner.
+- **Shell integration:** `gui_dashboard_views_apply_state` calls
+  `gui_weather_apply_state`, `gui_pc_apply_state` and
+  `gui_home_apply_state` on every publish (no early-return on the coarse
+  state), so Home content updates even when the global state stays READY.
+  Weather, PC, the persistent player bar, tab registry/tabs and the existing
+  Home fixture-free behavior are unchanged; no new font glyphs were needed
+  (state cards reuse Bolt/Wi-Fi/Cross and cards use colored dots/pills).
+- **Diagnostic fixtures and captures:** Home fixtures live in
+  `rock_gui_dashboard_debug_home.c` and are selected through the existing
+  serial command `CMD:UI:DASH:<STATE>`: `HOME_MIXED`/`HOME_POPULATED`/
+  `HOME_FULL`, `HOME_HA_ONLY`, `HOME_YANDEX_ONLY`, `HOME_PARTIAL`,
+  `HOME_STALE`, `HOME_UNAVAILABLE`, `HOME_RECONNECT`, `HOME_EMPTY`,
+  `HOME_EMPTY_PLAIN`, `HOME_OFFLINE`, `HOME_OFFLINE_EMPTY`, `HOME_LOADING` and
+  `HOME_MAX`. Existing Weather/PC fixture names and behavior are untouched.
+  `HOME_MAX` exercises eight mixed-source cards, long Latin/Cyrillic labels,
+  long room/group names and units, large/negative/fractional values and a
+  fractional offset timestamp to prove dot-truncation and bounded layout.
+  Golden captures below were taken from the ST7701 framebuffer via
+  `CMD:SCREENSHOT` on COM6 after an app-only flash of the final build,
+  switching with `CMD:UI:TAB:HOME` and injecting each fixture with
+  `CMD:UI:DASH:HOME_*`. They are **fixture-injected UI states, not live
+  RockServer Home delivery** (HA bridge / Yandex live verification remains
+  DASH-09).
+- **Verification:** `cargo test --offline --target x86_64-pc-windows-msvc`
+  passed 37 unit tests and 24 device-control contract tests (no Rust changes
+  in this step). ESP-IDF 6.1 build succeeded: `build/rock_esp32.bin` is
+  `0x2d9a20` bytes with `0x5165e0` bytes (64%) free in the smallest app slot.
+  The app image was flashed to COM6 at `0x20000` with hash verification and
+  used to capture the screenshots.
+
+### DASH-07 golden captures
+
+![Home mixed HA and Yandex populated sensors](dash07-home-mixed.png)
+
+![Home Home Assistant only sensors with enum source fallback](dash07-home-ha-only.png)
+
+![Home Yandex Smart Home only sensors with room groups](dash07-home-yandex-only.png)
+
+![Home partial: fresh, stale, unknown and unavailable cards](dash07-home-partial.png)
+
+![Home stale: dimmed cached readings with stale banner](dash07-home-stale.png)
+
+![Home unavailable: mapped Home Assistant reason](dash07-home-unavailable.png)
+
+![Home unavailable: mapped Yandex reconnect reason](dash07-home-reconnect.png)
+
+![Home empty allowlist/not configured](dash07-home-empty.png)
+
+![Home offline: cached sensors marked offline](dash07-home-offline.png)
+
+![Home loading](dash07-home-loading.png)
+
+![Home max-length text stress: eight mixed-source cards](dash07-home-max.png)
+
 ## DASH-03 dashboard data client and cache
 
 - **Transport choice:** the ESP32 subscribes over the existing authenticated
