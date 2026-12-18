@@ -173,6 +173,99 @@
 
 ![Weather max-length text stress](dash05-weather-max.png)
 
+## DASH-06 PC screen
+
+- **Layout and widgets:** `rock_gui_views_pc.c` replaces the PC placeholder with
+  a fixed screen inside the DASH-04 shell. Content occupies 768x281 px (screen
+  y 52..333), leaving the persistent player bar (y 345..409) and tab bar untouched.
+  A 40 px header carries the `ПК` title, `Метрики компьютера` subtitle and the
+  section status badge; the 231 px body is a 24 px freshness/info banner, a 6 px
+  gap and a 201 px card grid. Six cards (the default server configuration) use a
+  3x2 grid at 249x96 px with 10 px column gap; 7-8 cards switch to a 4x2 grid at
+  186x96 px with 8 px column gap, so up to `ROCK_GUI_DASHBOARD_MAX_ITEMS` fit
+  without clipping or overflow. Larger `item_count` values are clamped to 8.
+  All eight card widgets and the state card are created once in `gui_pc_build`;
+  refreshes only update text/styles/geometry under the LVGL lock, create no
+  objects and perform no network or blocking work.
+- **Card content and formatting:** every card shows its server `label` (Inter 18,
+  dot-truncated single line), value (Inter 24, switching to Inter 18 for numbers
+  longer than 6 characters), `unit` (Inter 14, measured and bounded to half the
+  card width with dot truncation) and an explicit per-card freshness/quality
+  status line. `rock_gui_pc_format.c` formats finite values with adaptive
+  precision (2 decimals below 10000, 1 decimal below 100000, no decimals above,
+  trailing zeroes trimmed) so fractional readings like `17.4` and large bounded
+  readings like `99999.9` / `999999999` fit the card; non-finite or
+  out-of-range (>=1e9) values and missing `has_value` fields render as `—`, never
+  as zero. Units come from the server contract (`%`, `°C`, or configured unit),
+  and the section `updated_at` RFC 3339 token (including fractional seconds and
+  offsets) is formatted as local `DD.MM HH:MM`.
+- **Per-card states:** fresh cards show a green dot and `Актуально`; stale cards
+  are dimmed (muted label/value) with an amber border, amber dot and `Устарело`;
+  unavailable cards hide the unit and show `—` / red `Недоступно`; unknown
+  quality shows `—` / amber `Неизвестно`; cached cards while offline are dimmed
+  and labeled `Офлайн` (their real unavailable/unknown status is preserved).
+  Cards with missing/unknown/unavailable values never display a number or zero.
+- **Section states and partial data:** the header badge mirrors the Weather
+  style: `Актуально` (green), `Частично` (amber), `Устарело` (amber), `Офлайн`
+  (muted), `Загрузка` (amber), `Не настроено` (amber) and `Недоступно` (red).
+  The info banner shows `Обновлено: <time> • карточек: N` when fresh,
+  `Частично • <reason>` for partial data, `Устарело • <reason>` for stale
+  sections/transport state, and `Офлайн • показан сохранённый кэш` offline.
+  Partial data is detected from the server `partial_data` reason or any degraded
+  card in a fresh section; each card keeps its own real status (fresh/stale/
+  unavailable/unknown) while the section is explicitly marked `Частично`. A
+  non-`READY` transport or `STALE` section forces the stale presentation even if
+  cached cards still say fresh. Loading, unavailable, not configured/empty
+  (`no_configured_sensors`/`not_configured`) and offline-without-cache use a
+  full-width status card with mapped Russian reason copy (e.g.
+  `home_assistant_not_connected` → `Home Assistant не подключён`) and no fake
+  measurements; offline with a cached snapshot keeps the cards readable with
+  the explicit offline banner and dimming.
+- **Shell integration and icons:** only the Home placeholder remains in
+  `rock_gui_views_dashboards.c`; `gui_dashboard_views_apply_state` calls
+  `gui_pc_apply_state(state)` on every publish (no early-return on the coarse
+  state), alongside Weather and the Home badge, so content updates with an
+  unchanged global state redraw correctly. The Weather screen, persistent player
+  bar, tabs and Home placeholder are unchanged. No new font glyphs were needed:
+  state cards reuse the existing Bolt/Wi-Fi/Cross glyphs and cards use colored
+  status dots.
+- **Diagnostic fixtures and captures:** PC fixtures live in
+  `rock_gui_dashboard_debug_pc.c` and are selected through the existing serial
+  command `CMD:UI:DASH:<STATE>`: `PC_FULL`/`PC_FRESH`, `PC_PARTIAL`, `PC_STALE`,
+  `PC_UNAVAILABLE`, `PC_OFFLINE`, `PC_EMPTY`, `PC_LOADING` and `PC_MAX`.
+  Existing Weather fixture names and behavior are untouched. `PC_MAX` exercises
+  eight cards, 64+ character Latin/Cyrillic labels, a 15-character unit, large
+  and negative values, and a fractional offset timestamp to prove dot-truncation
+  and bounded value/unit layout. Golden captures below were taken from the
+  ST7701 framebuffer via `CMD:SCREENSHOT` on COM6 after an app-only flash of the
+  final build, switching with `CMD:UI:TAB:PC` and injecting each fixture with
+  `CMD:UI:DASH:PC_*`. They are **fixture-injected UI states, not live RockServer
+  PC delivery**; live Glances/HA verification remains part of DASH-09.
+- **Verification:** `cargo test --offline --target x86_64-pc-windows-msvc`
+  passed 37 unit tests and 24 device-control contract tests (no Rust changes in
+  this step). ESP-IDF 6.1 build succeeded: `build/rock_esp32.bin` is `0x2d6120`
+  bytes with `0x519ee0` bytes (64%) free in the smallest app slot. The app image
+  was flashed to COM6 at `0x20000` with hash verification and used to capture the
+  screenshots.
+
+### DASH-06 golden captures
+
+![PC full/fresh: six default metric cards](dash06-pc-full.png)
+
+![PC partial: fresh, stale, unknown and unavailable cards](dash06-pc-partial.png)
+
+![PC stale: dimmed cached metrics with stale banner](dash06-pc-stale.png)
+
+![PC unavailable: mapped Home Assistant reason](dash06-pc-unavailable.png)
+
+![PC offline: cached metrics marked offline](dash06-pc-offline.png)
+
+![PC empty/not configured](dash06-pc-empty.png)
+
+![PC loading](dash06-pc-loading.png)
+
+![PC max-length text stress: eight cards and large values](dash06-pc-max.png)
+
 ## DASH-03 dashboard data client and cache
 
 - **Transport choice:** the ESP32 subscribes over the existing authenticated

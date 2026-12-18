@@ -1,11 +1,10 @@
-// Placeholder PC and Home tabs introduced by DASH-04. They reserve the final
-// shell geometry (content above the persistent player bar) and show an
-// explicit unavailable/waiting state until the real screens land in DASH-06/07.
-// The Weather screen lives in rock_gui_views_weather.c / rock_gui_weather_apply.c.
-// No network or blocking work happens here.
+// Home tab placeholder introduced by DASH-04. It reserves the final shell
+// geometry (content above the persistent player bar) and shows an explicit
+// unavailable/waiting state until the real Home screen lands in DASH-07.
+// The Weather and PC screens live in rock_gui_views_weather.c /
+// rock_gui_views_pc.c. No network or blocking work happens here.
 
 #include "rock_gui_internal.h"
-#include "rock_gui_weather_internal.h"
 #include "rock_ui_tokens.h"
 #include "rock_fonts.h"
 
@@ -28,7 +27,6 @@ typedef struct {
     lv_obj_t *state_lbl;
 } dash_view_refs_t;
 
-static dash_view_refs_t s_pc;
 static dash_view_refs_t s_home;
 
 static lv_obj_t *dash_container(lv_obj_t *parent)
@@ -150,23 +148,6 @@ static void dash_build_view(dash_view_refs_t *refs, lv_obj_t *parent,
     lv_obj_set_style_text_color(detail_lbl, ROCK_COLOR_MUTED, 0);
 }
 
-void gui_pc_build(lv_obj_t *parent)
-{
-    dash_build_view(&s_pc, parent, "ПК", "Метрики компьютера",
-                    "Экран-заглушка. Процессор, память, температуры и диски "
-                    "появятся после подключения данных компьютера на RockServer.");
-}
-
-void gui_pc_show(void)
-{
-    if (s_pc.view) lv_obj_remove_flag(s_pc.view, LV_OBJ_FLAG_HIDDEN);
-}
-
-void gui_pc_hide(void)
-{
-    if (s_pc.view) lv_obj_add_flag(s_pc.view, LV_OBJ_FLAG_HIDDEN);
-}
-
 void gui_home_build(lv_obj_t *parent)
 {
     dash_build_view(&s_home, parent, "Дом", "Датчики умного дома",
@@ -223,7 +204,7 @@ void gui_dashboard_views_apply_state(const rock_gui_dashboard_model_t *state)
     // Content can change while the coarse transport state stays READY, so the
     // whole model is applied on every publish (publishes happen only when the
     // Rust client's UI-visible revision changes).
-    dash_apply_state(&s_pc, state->state);
+    gui_pc_apply_state(state);
     dash_apply_state(&s_home, state->state);
     gui_weather_apply_state(state);
 }

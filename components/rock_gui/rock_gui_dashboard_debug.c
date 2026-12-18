@@ -1,7 +1,8 @@
-// DASH-05 diagnostic fixture injection for reproducible golden screenshots.
+// DASH-05/06 diagnostic fixture injection for reproducible golden screenshots.
 // Triggered only by the serial command CMD:UI:DASH:<STATE>; it builds a bounded
 // dashboard model in one lazily allocated PSRAM block and publishes it through
-// the same rock_gui_update_dashboard() path as the Rust client. Normal runtime
+// the same rock_gui_update_dashboard() path as the Rust client. Weather fixtures
+// live here; PC_* fixtures live in rock_gui_dashboard_debug_pc.c. Normal runtime
 // never allocates or calls this code.
 
 #include "rock_gui_internal.h"
@@ -179,13 +180,18 @@ bool gui_dashboard_debug_apply(const char *name)
     } else if (strcmp(name, "MAX") == 0) {
         init_model(m, ROCK_GUI_DASHBOARD_STATE_READY, true);
         fill_weather_max(&m->weather);
+    } else if (strncmp(name, "PC_", 3) == 0) {
+        if (!gui_dashboard_debug_apply_pc(m, name)) {
+            ESP_LOGW(TAG, "unknown dashboard debug fixture '%s'", name);
+            return false;
+        }
     } else {
         ESP_LOGW(TAG, "unknown dashboard debug fixture '%s'", name);
         return false;
     }
 
-    ESP_LOGI(TAG, "dashboard fixture '%s' state=%d weather=%d forecast=%d current=%d",
+    ESP_LOGI(TAG, "dashboard fixture '%s' state=%d weather=%d forecast=%d current=%d pc=%d items=%u",
              name, (int)m->state, (int)m->weather.status, (int)m->weather.forecast_status,
-             (int)m->weather.has_current);
+             (int)m->weather.has_current, (int)m->pc.status, (unsigned)m->pc.item_count);
     return gui_dashboard_debug_publish(m);
 }
