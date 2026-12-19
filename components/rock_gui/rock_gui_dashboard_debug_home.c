@@ -2,7 +2,10 @@
 // Triggered only by CMD:UI:DASH:HOME_* through rock_gui_dashboard_debug.c; it
 // builds the same bounded model shape as the DASH-01 contract (mixed HA and
 // Yandex Smart Home cards with provenance) and publishes via the normal debug
-// path. Normal runtime never allocates or calls this code.
+// path. Home renders only cards with has_value + OK quality + FRESH freshness,
+// so PARTIAL/FILTERED hide degraded cards, STALE collapses to the explicit
+// "no current sensors" state, and MAX keeps eight fresh cards for the 4x2
+// stress layout. Normal runtime never allocates or calls this code.
 
 #include "rock_gui_internal.h"
 
@@ -167,6 +170,37 @@ static void fill_home_yandex_only(rock_gui_dashboard_model_t *m)
     m->home.items[5].source_label[0] = '\0';
 }
 
+// Six fresh cards plus hidden stale/unknown/unavailable cards in an 8-item
+// snapshot: only the six fresh cards are shown, laid out as a complete 3x2
+// grid by visible count (no holes left by the filtered items).
+static void fill_home_filtered(rock_gui_dashboard_model_t *m)
+{
+    home_clear_section(m, ROCK_GUI_DASHBOARD_SECTION_FRESH, "2026-11-12T12:55:00Z",
+                       "partial_data");
+    add_ha(m, 0, "home_assistant.00000000000000000000000000000001.aaaaaaaaaaaaaaaa",
+           "Living room temperature", 21.5, "\xC2\xB0" "C",
+           ROCK_GUI_DASHBOARD_QUALITY_OK, ROCK_GUI_DASHBOARD_FRESHNESS_FRESH);
+    add_ha(m, 1, "home_assistant.00000000000000000000000000000002.bbbbbbbbbbbbbbbb",
+           "Living room humidity", 48.0, "%",
+           ROCK_GUI_DASHBOARD_QUALITY_OK, ROCK_GUI_DASHBOARD_FRESHNESS_FRESH);
+    add_yandex(m, 2, "yandex_smart_home.fa0a6fbf3b23dbae", "Температура", 21.2,
+               "\xC2\xB0" "C", ROCK_GUI_DASHBOARD_QUALITY_OK,
+               ROCK_GUI_DASHBOARD_FRESHNESS_FRESH, "Гостиная");
+    add_yandex(m, 3, "yandex_smart_home.1a2b3c4d5e6f7081", "Освещённость", 120.0, "lx",
+               ROCK_GUI_DASHBOARD_QUALITY_OK, ROCK_GUI_DASHBOARD_FRESHNESS_STALE, "Спальня");
+    add_ha(m, 4, "home_assistant.00000000000000000000000000000003.cccccccccccccccc",
+           "Освещённость", 1240.0, "lx",
+           ROCK_GUI_DASHBOARD_QUALITY_OK, ROCK_GUI_DASHBOARD_FRESHNESS_FRESH);
+    add_yandex(m, 5, "yandex_smart_home.2b3c4d5e6f708192", "Освещённость", 0.0, "lx",
+               ROCK_GUI_DASHBOARD_QUALITY_UNKNOWN,
+               ROCK_GUI_DASHBOARD_FRESHNESS_UNAVAILABLE, "Кухня");
+    add_yandex(m, 6, "yandex_smart_home.3c4d5e6f708192a3", "Влажность", 52.0, "%",
+               ROCK_GUI_DASHBOARD_QUALITY_OK, ROCK_GUI_DASHBOARD_FRESHNESS_FRESH, "Кухня");
+    add_ha(m, 7, "home_assistant.00000000000000000000000000000014.dddddddddddddddd",
+           "CO2", 512.0, "ppm",
+           ROCK_GUI_DASHBOARD_QUALITY_OK, ROCK_GUI_DASHBOARD_FRESHNESS_FRESH);
+}
+
 static void fill_home_partial(rock_gui_dashboard_model_t *m)
 {
     home_clear_section(m, ROCK_GUI_DASHBOARD_SECTION_FRESH, "2026-11-12T12:55:00Z",
@@ -258,6 +292,9 @@ bool gui_dashboard_debug_apply_home(rock_gui_dashboard_model_t *m, const char *n
     } else if (strcmp(name, "HOME_PARTIAL") == 0) {
         home_init_model(m, ROCK_GUI_DASHBOARD_STATE_READY, true);
         fill_home_partial(m);
+    } else if (strcmp(name, "HOME_FILTERED") == 0) {
+        home_init_model(m, ROCK_GUI_DASHBOARD_STATE_READY, true);
+        fill_home_filtered(m);
     } else if (strcmp(name, "HOME_STALE") == 0) {
         home_init_model(m, ROCK_GUI_DASHBOARD_STATE_READY, true);
         fill_home_stale(m);
@@ -279,6 +316,9 @@ bool gui_dashboard_debug_apply_home(rock_gui_dashboard_model_t *m, const char *n
         home_init_model(m, ROCK_GUI_DASHBOARD_STATE_OFFLINE, true);
         fill_home_mixed(m, ROCK_GUI_DASHBOARD_SECTION_FRESH,
                         ROCK_GUI_DASHBOARD_FRESHNESS_FRESH, "2026-11-12T12:55:00Z", "");
+    } else if (strcmp(name, "HOME_OFFLINE_STALE") == 0) {
+        home_init_model(m, ROCK_GUI_DASHBOARD_STATE_OFFLINE, true);
+        fill_home_stale(m);
     } else if (strcmp(name, "HOME_OFFLINE_EMPTY") == 0) {
         home_init_model(m, ROCK_GUI_DASHBOARD_STATE_OFFLINE, false);
     } else if (strcmp(name, "HOME_LOADING") == 0) {

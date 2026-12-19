@@ -275,19 +275,20 @@
   persistent player bar (y 345..409) and tab bar untouched. A 40 px header
   carries the `Дом` title, `Датчики умного дома` subtitle and section status
   badge; the 231 px body is a 24 px freshness/info banner, a 6 px gap and a
-  201 px card grid. Up to six cards (the mixed default) use a 3x2 grid at
-  249x96 px with 10 px column gap; 7-8 cards switch to a 4x2 grid at 186x96 px
-  with 8 px gap, so all `ROCK_GUI_DASHBOARD_MAX_ITEMS` (8) cards fit above the
-  player bar without clipping; larger `item_count` values are clamped to 8.
-  Each card has four fixed bounded rows inside 88 px of inner height: server
-  `label` (Inter 18, dot-truncated), `value` + `unit` (Inter 24, switching to
-  Inter 18 for numbers longer than 6 characters; measured unit capped and
+  201 px card grid. Only actual cards are laid out: the grid columns are
+  computed from the number of visible cards (1-3 cards in one row, 4-6 in a
+  3-column grid at 249x96 px with 10 px column gap, 7-8 in a 4x2 grid at
+  186x96 px with 8 px gap), so hidden/filtered cards never occupy slots or
+  leave holes; larger `item_count` values are clamped to 8. Each visible card
+  has four fixed bounded rows inside 88 px of inner height: server `label`
+  (Inter 18, dot-truncated), `value` + `unit` (Inter 24, switching to Inter 18
+  for numbers longer than 6 characters; measured unit capped and
   dot-truncated, with the numeric value given width priority), per-card
-  freshness/quality status (colored dot + Inter 14 text) and the source row
-  (colored provenance pill + optional `group_label` room/name, dot-truncated).
-  All eight card widgets and the state card are created once in
-  `gui_home_build`; updates only touch labels/styles/geometry under the LVGL
-  lock, create no objects and perform no network or blocking work.
+  freshness status (colored dot + Inter 14 text) and the source row (colored
+  provenance pill + optional `group_label` room/name, dot-truncated). All
+  eight card widgets and the state card are created once in `gui_home_build`;
+  updates only touch labels/styles/geometry under the LVGL lock, create no
+  objects and perform no network or blocking work.
 - **Source provenance (HA vs Yandex):** every card always renders its source
   badge, including stale, offline, unknown and unavailable cards. The visible
   text comes from the server `source_label` (`Home Assistant` / `Яндекс Дом`)
@@ -298,34 +299,40 @@
   `group_label` is shown next to the pill, so merged lists never hide which
   source produced a value. Mixed, HA-only and Yandex-only fixtures cover both
   sources and the enum fallback.
-- **Card content, formatting and missing values:** `rock_gui_home_format.c`
-  formats finite values with adaptive precision (2 decimals below 10000,
-  1 decimal below 100000, no decimals above, trailing zeroes trimmed) and
-  maps reason codes to Russian copy: `no_home_sensors` → датчики дома не
-  выбраны, `home_assistant_not_connected` → Home Assistant не подключён,
+- **Card filtering and formatting:** Home mirrors the browser Yandex card and
+  shows only currently actual readings: a card is eligible when
+  `has_value == true`, `quality == OK` and `freshness == FRESH`. Stale,
+  unavailable and unknown cards are hidden and never rendered as `—`,
+  zero or "current"; valid visible cards keep label, value+unit, per-card
+  freshness status, source pill (`Home Assistant`/`Яндекс Дом`) and
+  `group_label`. `rock_gui_home_format.c` formats finite values with adaptive
+  precision (2 decimals below 10000, 1 decimal below 100000, no decimals
+  above, trailing zeroes trimmed) and maps reason codes to Russian copy:
+  `no_home_sensors` → датчики дома не выбраны,
+  `home_assistant_not_connected` → Home Assistant не подключён,
   `yandex_reconnect_required` → требуется переподключить Яндекс Дом,
   `yandex_storage_unavailable` / `yandex_unavailable` / `partial_data` /
   `stale_observation` / `sensors_unavailable`, plus shared timeout/transport
-  diagnostics. Missing `has_value`, non-finite/out-of-range numbers, unknown
-  quality and unavailable freshness render as `—` with an explicit
-  `Неизвестно`/`Недоступно` status and hide the unit — never as zero or an
-  invented value. The section `updated_at` RFC 3339 token is formatted as
-  local `DD.MM HH:MM`.
-- **Per-card and section states:** fresh cards show a green dot and
-  `Актуально`; stale cards are dimmed with an amber border/dot and `Устарело`;
-  unavailable cards show `—` / red `Недоступно`; unknown quality shows `—` /
-  amber `Неизвестно`; cached cards while offline are dimmed and labeled
-  `Офлайн` (real unavailable/unknown statuses are preserved). The header badge
-  follows the Weather/PC style: `Актуально`, `Частично`, `Устарело`,
-  `Офлайн`, `Загрузка`, `Не настроено`, `Пусто`, `Недоступно`. The banner
-  shows `Обновлено: <time> • датчиков: N`, `Частично • <reason>`,
-  `Устарело • <reason>`, or `Офлайн • показан сохранённый кэш`. Partial data
-  (server `partial_data` or any degraded card in a fresh section) marks the
-  section `Частично` while each card keeps its real status. Loading,
-  unavailable, empty allowlist/not configured (`no_home_sensors`) and
-  offline-without-cache use the full-width status card with mapped copy;
-  offline with a cached snapshot keeps the cards readable with explicit
-  offline dimming/banner.
+  diagnostics. The section `updated_at` RFC 3339 token is formatted as local
+  `DD.MM HH:MM`.
+- **Per-card and section states:** visible fresh cards show a green dot and
+  `Актуально`; cached fresh cards shown while offline are dimmed and labeled
+  `Офлайн`; cached fresh cards shown during transport-stale are dimmed with
+  amber border/dot and `Устарело`. The header badge is `Актуально` (not
+  `Частично`) when Ready has at least one visible fresh card — hidden degraded
+  cards are not shown — `Устарело` for global transport-stale, `Офлайн` for
+  offline, and uses the state-card badge when no fresh card is visible. The
+  banner shows `Обновлено: <time> • датчиков: N` (N = visible cards),
+  `Устарело • <reason>`, or `Офлайн • показан сохранённый кэш`. When
+  filtering leaves zero actual cards, the full-width status card is shown
+  instead of empty slots: stale section/transport → `Устарело` /
+  `Нет актуальных датчиков дома` with mapped reason; offline cache without
+  fresh cards → `Офлайн` / `Нет актуальных датчиков дома`; Ready snapshot with
+  only degraded cards → `Недоступно` / `Нет актуальных датчиков дома` /
+  mapped reason. Existing loading, unavailable, empty allowlist/not
+  configured (`no_home_sensors`), plain empty and offline-without-cache
+  states keep their status cards, and offline with cached fresh cards keeps
+  the cards readable with explicit offline dimming/banner.
 - **Shell integration:** `gui_dashboard_views_apply_state` calls
   `gui_weather_apply_state`, `gui_pc_apply_state` and
   `gui_home_apply_state` on every publish (no early-return on the coarse
@@ -337,18 +344,25 @@
   `rock_gui_dashboard_debug_home.c` and are selected through the existing
   serial command `CMD:UI:DASH:<STATE>`: `HOME_MIXED`/`HOME_POPULATED`/
   `HOME_FULL`, `HOME_HA_ONLY`, `HOME_YANDEX_ONLY`, `HOME_PARTIAL`,
-  `HOME_STALE`, `HOME_UNAVAILABLE`, `HOME_RECONNECT`, `HOME_EMPTY`,
-  `HOME_EMPTY_PLAIN`, `HOME_OFFLINE`, `HOME_OFFLINE_EMPTY`, `HOME_LOADING` and
-  `HOME_MAX`. Existing Weather/PC fixture names and behavior are untouched.
-  `HOME_MAX` exercises eight mixed-source cards, long Latin/Cyrillic labels,
-  long room/group names and units, large/negative/fractional values and a
-  fractional offset timestamp to prove dot-truncation and bounded layout.
-  Golden captures below were taken from the ST7701 framebuffer via
-  `CMD:SCREENSHOT` on COM6 after an app-only flash of the final build,
-  switching with `CMD:UI:TAB:HOME` and injecting each fixture with
-  `CMD:UI:DASH:HOME_*`. They are **fixture-injected UI states, not live
-  RockServer Home delivery** (HA bridge / Yandex live verification remains
-  DASH-09).
+  `HOME_FILTERED`, `HOME_STALE`, `HOME_UNAVAILABLE`, `HOME_RECONNECT`,
+  `HOME_EMPTY`, `HOME_EMPTY_PLAIN`, `HOME_OFFLINE`, `HOME_OFFLINE_STALE`,
+  `HOME_OFFLINE_EMPTY`, `HOME_LOADING` and `HOME_MAX`. Existing Weather/PC
+  fixture names and behavior are untouched. `HOME_PARTIAL` has two fresh and
+  four stale/unavailable/unknown cards (only the two fresh cards render in a
+  compact row, `Актуально`, датчиков: 2). `HOME_FILTERED` is an 8-item mixed
+  snapshot with six fresh cards plus one stale and one unknown card in the
+  middle (only the six fresh cards render as a full 3x2 grid, proving hidden
+  items leave no holes). `HOME_STALE` has four stale cards and collapses to
+  the `Устарело` / `Нет актуальных датчиков дома` / `давно не обновлялось`
+  status card; `HOME_OFFLINE_STALE` likewise uses the `Офлайн` badge with no
+  cached fresh cards. `HOME_MAX` keeps eight fresh mixed-source cards with
+  long Latin/Cyrillic labels, long room/group names and units,
+  large/negative/fractional values and a fractional offset timestamp to prove
+  dot-truncation and the 4x2 bounded layout. Golden captures below were taken
+  from the ST7701 framebuffer via `CMD:SCREENSHOT` on COM6 after an app-only
+  flash of the final build, switching with `CMD:UI:TAB:HOME` and injecting
+  each fixture with `CMD:UI:DASH:HOME_*`. They are **fixture-injected UI
+  states, not live RockServer Home delivery**.
 - **Verification:** `cargo test --offline --target x86_64-pc-windows-msvc`
   passed 37 unit tests and 24 device-control contract tests (no Rust changes
   in this step). ESP-IDF 6.1 build succeeded: `build/rock_esp32.bin` is
@@ -364,9 +378,11 @@
 
 ![Home Yandex Smart Home only sensors with room groups](dash07-home-yandex-only.png)
 
-![Home partial: fresh, stale, unknown and unavailable cards](dash07-home-partial.png)
+![Home partial: only fresh cards shown, degraded cards hidden](dash07-home-partial.png)
 
-![Home stale: dimmed cached readings with stale banner](dash07-home-stale.png)
+![Home filtered: six fresh cards fill a 3x2 grid, stale/unknown hidden](dash07-home-filtered.png)
+
+![Home stale: all stale cards hidden, explicit no-current-sensors state](dash07-home-stale.png)
 
 ![Home unavailable: mapped Home Assistant reason](dash07-home-unavailable.png)
 
@@ -374,11 +390,13 @@
 
 ![Home empty allowlist/not configured](dash07-home-empty.png)
 
-![Home offline: cached sensors marked offline](dash07-home-offline.png)
+![Home offline: cached fresh sensors marked offline](dash07-home-offline.png)
+
+![Home offline with stale cache: no actual sensors state](dash07-home-offline-stale.png)
 
 ![Home loading](dash07-home-loading.png)
 
-![Home max-length text stress: eight mixed-source cards](dash07-home-max.png)
+![Home max-length text stress: eight mixed-source fresh cards](dash07-home-max.png)
 
 ## DASH-08 Remote presentation and voice compatibility
 
@@ -701,7 +719,7 @@ rejects truncated or interleaved RLE data.
 - **Live UI values/screenshots (15:20 local, `docs/dash09-postdeploy-*.png`):**
   - Weather `dash09-postdeploy-weather.png`: fresh (`Актуально`), `1.8 °C`, `Облачно`, humidity `96 %`, wind `15.1 km/h`, 3-day forecast `19.12-21.12` (`Осадки: 0 mm`), observed/updated `15:04`; mini-player `RadCap - Black Death ...`, `Играет`, `0 %`, `RockServer: OK`.
   - PC `dash09-postdeploy-pc.png`: fresh (`Актуально`), updated `19.12 15:19`, six cards all fresh: CPU `2.1 %`, CPU temp `45 °C`, GPU temp `45 °C`, GPU load `0 %`, Memory `10.9 %`, Disk `20.1 %`.
-  - Home `dash09-postdeploy-home.png`: stale (`Устарело`, banner `Устарело • давно не обновлялось`) matching server `status=stale`, `reason=stale_observation`, `updated_at=11:34:12Z`; eight cards from `Яндекс Дом` with room groups `Кухня`/`Спальня` and source attribution on every card (`32 %`, `100 %`, `8.7 Вт`, `220 В`, `0.07 А`, `24.7 °C`, `94 %`, `54 %`).
+  - Home `dash09-postdeploy-home.png` (historical 15:20 local pre-filtering capture; the file was later replaced by the final-build 15:57 live capture described in "Home actual-only filtering" below): stale (`Устарело`, banner `Устарело • давно не обновлялось`) matching server `status=stale`, `reason=stale_observation`, `updated_at=11:34:12Z`; eight cards from `Яндекс Дом` with room groups `Кухня`/`Спальня` and source attribution on every card (`32 %`, `100 %`, `8.7 Вт`, `220 В`, `0.07 А`, `24.7 °C`, `94 %`, `54 %`).
   - Radio `dash09-postdeploy-radio.png`: Now Playing `RadCap - Black Death Metal`, track `Thy Disease - Unity (Bonus T...`, `0 %`, spectrum bars live, `RockServer: OK`.
 - **Server cross-check:** owner `GET /api/v1/browser/dashboard` at 12:24 UTC returned weather `fresh` (units °C / % / km/h / mm, 3 forecast periods), PC `fresh` six cards with `source_label=Home Assistant` and group PC, Home `stale` (`reason=stale_observation`) with eight `yandex_smart_home` items (`source_label=Яндекс Дом`, groups Кухня/Спальня); earlier 12:07 UTC home was `fresh`/`partial_data` with mixed fresh/stale cards before the age threshold. No native IDs or fabricated zeros in payloads.
 - **Live-verified vs fixture-only:** live on the board are capability-gated subscription, `dashboard.snapshot` delivery, live Weather (fresh), PC (fresh six cards) and Home (stale, real Yandex values with source labels), persistent player/tab switching with `playback=2`, and the station name. Still fixture/host-only or not exercised live: physical GT911 touch, network-cut/offline navigation, live server restart/reconnect, live remote/voice `display.show_view(sensor_grid)`, audible playback above 0 % (volume kept at 0 %), and Yandex Home refresh. The earlier pre-deploy `dash09-weather-live.png`, `dash09-pc-live.png`, `dash09-home-live.png` remain as historical `unsupported_server` evidence and were not overwritten.
@@ -711,7 +729,7 @@ rejects truncated or interleaved RLE data.
 
 ![Post-deploy live PC fresh](dash09-postdeploy-pc.png)
 
-![Post-deploy live Home stale with Yandex source labels](dash09-postdeploy-home.png)
+![Post-deploy live Home with final-build fresh-card filtering](dash09-postdeploy-home.png)
 
 ![Post-deploy live Radio playing RadCap - Black Death Metal](dash09-postdeploy-radio.png)
 
@@ -745,3 +763,61 @@ rejects truncated or interleaved RLE data.
   (`GET /api/v1/device-control/catalog/stations`) are implemented in `rockserver`
   at commit `4a1612a` and ready for deployment via `deploy/ops-001-d.ps1`. In the
   interim, the device GUI provides pre-seeded offline station fallbacks.
+
+## Home actual-only filtering (fresh/OK cards only) - 2026-12-19
+
+- **Behavior:** Home now mirrors the browser Yandex card and shows only cards
+  with `has_value == true && quality == OK && freshness == FRESH`.
+  Stale/unavailable/unknown cards are hidden and do not occupy grid slots; the
+  grid is laid out by the number of visible cards (1-3 in one row, 4-6 in a
+  3-column grid, 7-8 in a 4x2 grid). Visible cards keep label, value+unit,
+  per-card freshness status, source pill (`Home Assistant`/`Яндекс Дом`) and
+  `group_label`. Cached fresh cards stay readable offline (dimmed, `Офлайн`,
+  banner `Офлайн • показан сохранённый кэш`) and during transport-stale
+  (dimmed, `Устарело` banner); the filter is per-card, not global offline.
+  Ready with visible fresh cards uses `Актуально` (not `Частично`, since
+  hidden degraded cards are not shown); global Stale/Offline keep `Устарело`/
+  `Офлайн`.
+- **Empty states:** A stale section/transport with zero fresh cards shows
+  `Устарело` / `Нет актуальных датчиков дома` / mapped reason; offline cache
+  without fresh cards shows `Офлайн` / `Нет актуальных датчиков дома`; a Ready
+  snapshot whose cards were all filtered shows `Недоступно` / `Нет актуальных
+  датчиков дома` / mapped reason. Loading, unavailable, `no_home_sensors`
+  not-configured, plain empty and offline-without-cache status cards keep
+  their existing copy; no stale value is rendered as current and no zero is
+  invented.
+- **Files:** `components/rock_gui/rock_gui_home_apply.c` (actual-card
+  selection/filtering, state-specific layouts, status/empty copy; 430 lines)
+  and `components/rock_gui/rock_gui_dashboard_debug_home.c` (`HOME_PARTIAL`
+  2-of-6 fresh, new `HOME_FILTERED` 6-of-8 fresh 3x2, `HOME_STALE`
+  all-stale empty state, new `HOME_OFFLINE_STALE`; `HOME_MAX` remains eight
+  fresh mixed cards for the 4x2 stress layout; Weather/PC fixtures and Rust
+  host code unchanged).
+- **Screenshots (final build, COM6, volume 0 %, no `VOL+`):** recaptured
+  `docs/dash07-home-{mixed,ha-only,yandex-only,partial,stale,unavailable,reconnect,empty,offline,loading,max}.png`,
+  added `docs/dash07-home-filtered.png` and
+  `docs/dash07-home-offline-stale.png`, refreshed
+  `docs/dash09-home-{mixed,offline,max}.png`, and captured live
+  `docs/dash09-postdeploy-home.png` against current production. `HOME_PARTIAL`
+  shows two fresh cards (2 columns, датчиков: 2, `Актуально`); `HOME_STALE`
+  shows `Устарело` / `Нет актуальных датчиков дома` / `давно не обновлялось`;
+  `HOME_FILTERED` shows six fresh mixed cards as a complete 3x2 grid with
+  hidden stale/unknown items; `HOME_OFFLINE` shows cached fresh cards dimmed
+  `Офлайн` with `Офлайн • показан сохранённый кэш`; `HOME_OFFLINE_STALE`
+  shows the `Офлайн` no-current state. The live production snapshot at capture
+  time contained four recently updated Yandex cards (updated `19.12 15:40`
+  local, `Актуально`, датчиков: 4, `Яндекс Дом` Кухня), so the final build
+  rendered only those actual readings; the stale-to-empty live case remains
+  to be re-checked after the paired server Yandex-freshness fix is committed
+  and deployed.
+- **Build/checks:** ESP-IDF 6.1 `build/rock_esp32.bin` is `0x2d9bf0` bytes
+  (2,989,040 B), SHA-256
+  `73404D4F0A7682AFD33DE343A6C9144DCBF978516437E12E32BA70A3B57416AF`,
+  smallest app slot `0x516410` bytes (64 %) free; app-only flash to COM6 at
+  `0x20000` verified the hash and preserved NVS/OTA; tabs/playback stayed
+  healthy and volume remained 0 %. `cargo test --offline --target
+  x86_64-pc-windows-msvc` passed 45 unit + 25 device-control contract tests;
+  `git diff --check` clean. The paired `rockserver` Yandex freshness fix
+  (live-read numeric Yandex properties stay `fresh`/`ok`, old `updated_at`
+  kept only as metadata) is implemented uncommitted in `C:\repos\rockserver`
+  and not deployed.

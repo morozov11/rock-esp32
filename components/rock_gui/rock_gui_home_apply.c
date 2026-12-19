@@ -1,8 +1,10 @@
 // DASH-07 Home screen state renderer: copies bounded model fields into the
-// prebuilt LVGL widgets. No object creation, allocation or I/O happens here;
-// missing/unavailable/unknown values render as "—", each card keeps its own
-// freshness/quality and visible source label, and stale/offline data is always
-// dimmed and explicitly labeled instead of looking current.
+// prebuilt LVGL widgets. No object creation, allocation or I/O happens here.
+// The Home screen mirrors the web Yandex card and shows only actual readings:
+// cards must have has_value, OK quality and FRESH per-card freshness. Stale,
+// unavailable and unknown cards are hidden and do not occupy grid slots; the
+// remaining cards are laid out by visible count. Cached fresh cards stay
+// readable offline/transport-stale with explicit dimming and banners.
 
 #include "rock_gui_home_view.h"
 #include "rock_ui_tokens.h"
@@ -22,8 +24,6 @@ typedef enum {
     HOME_CARD_FRESH = 0,
     HOME_CARD_STALE,
     HOME_CARD_OFFLINE,
-    HOME_CARD_UNAVAILABLE,
-    HOME_CARD_UNKNOWN,
 } home_card_state_t;
 
 typedef struct {
@@ -84,6 +84,8 @@ static const char *home_reason_detail(const char *reason)
     return (text && text[0]) ? text : NULL;
 }
 
+// Lays out exactly the `count` visible cards. Slots at or above `count` are
+// hidden so filtered cards never leave holes in the grid.
 static void home_layout_cards(uint32_t count, int32_t *out_card_w)
 {
     uint32_t cols = count <= 3 ? (count ? count : 1) : (count <= 6 ? 3 : 4);
@@ -106,25 +108,33 @@ static void home_layout_cards(uint32_t count, int32_t *out_card_w)
     }
 }
 
-static home_card_state_t home_classify_card(const rock_gui_dashboard_card_t *card,
-                                            bool offline, bool global_stale, char *num,
-                                            size_t num_cap)
+// A Home card is actual only when it carries a finite formatted value with OK
+// quality and FRESH per-card freshness. Section/transport state is handled
+// separately so cached fresh cards can still be shown dimmed offline/stale.
+static bool home_card_actual(const rock_gui_dashboard_card_t *card)
 {
-    bool number_ok = card->has_value &&
-                     gui_home_format_number(card->value, num, num_cap);
-    if (card->quality == ROCK_GUI_DASHBOARD_QUALITY_UNKNOWN) {
-        snprintf(num, num_cap, "—");
-        return HOME_CARD_UNKNOWN;
+    char probe[32];
+    return card && card->has_value &&
+           card->quality == ROCK_GUI_DASHBOARD_QUALITY_OK &&
+           card->freshness == ROCK_GUI_DASHBOARD_FRESHNESS_FRESH &&
+           gui_home_format_number(card->value, probe, sizeof(probe));
+}
+
+static uint32_t home_collect_actual(const rock_gui_dashboard_sensor_section_t *section,
+                                    uint32_t count,
+                                    const rock_gui_dashboard_card_t **out)
+{
+    uint32_t visible = 0;
+    for (uint32_t i = 0; i < count && visible < ROCK_GUI_DASHBOARD_MAX_ITEMS; i++) {
+        if (home_card_actual(&section->items[i])) out[visible++] = &section->items[i];
     }
-    if (!number_ok || card->quality != ROCK_GUI_DASHBOARD_QUALITY_OK ||
-        card->freshness == ROCK_GUI_DASHBOARD_FRESHNESS_UNAVAILABLE) {
-        snprintf(num, num_cap, "—");
-        return HOME_CARD_UNAVAILABLE;
-    }
+    return visible;
+}
+
+static home_card_state_t home_card_display_state(bool offline, bool transport_stale)
+{
     if (offline) return HOME_CARD_OFFLINE;
-    if (global_stale || card->freshness == ROCK_GUI_DASHBOARD_FRESHNESS_STALE) {
-        return HOME_CARD_STALE;
-    }
+    if (transport_stale) return HOME_CARD_STALE;
     return HOME_CARD_FRESH;
 }
 
@@ -151,20 +161,6 @@ static home_card_style_t home_card_style(home_card_state_t state)
             style.label_color = ROCK_COLOR_MUTED;
             style.value_color = ROCK_COLOR_MUTED;
             style.border_color = ROCK_COLOR_BORDER_SUBTLE;
-            break;
-        case HOME_CARD_UNAVAILABLE:
-            style.status_text = "Недоступно";
-            style.status_color = ROCK_COLOR_ERROR;
-            style.label_color = ROCK_COLOR_MUTED;
-            style.value_color = ROCK_COLOR_MUTED;
-            style.border_color = ROCK_COLOR_BORDER_SUBTLE;
-            break;
-        case HOME_CARD_UNKNOWN:
-            style.status_text = "Неизвестно";
-            style.status_color = ROCK_COLOR_WARN;
-            style.label_color = ROCK_COLOR_MUTED;
-            style.value_color = ROCK_COLOR_MUTED;
-            style.border_color = ROCK_COLOR_WARN;
             break;
         case HOME_CARD_FRESH:
         default:
@@ -240,14 +236,16 @@ static void home_apply_source(home_card_view_t *cv, const rock_gui_dashboard_car
 }
 
 static void home_apply_card(home_card_view_t *cv, const rock_gui_dashboard_card_t *card,
-                            int32_t card_w, bool offline, bool global_stale)
+                            int32_t card_w, bool offline, bool transport_stale)
 {
     const int32_t inner_w = card_w - 2 * (HOME_CARD_PAD_X + HOME_CARD_BORDER);
     char num[32];
-    home_card_state_t state = home_classify_card(card, offline, global_stale, num, sizeof(num));
+    home_card_state_t state = home_card_display_state(offline, transport_stale);
     home_card_style_t style = home_card_style(state);
-    bool show_unit = state != HOME_CARD_UNAVAILABLE && state != HOME_CARD_UNKNOWN &&
-                     card->unit[0] != '\0';
+    if (!gui_home_format_number(card->value, num, sizeof(num))) {
+        snprintf(num, sizeof(num), "—");
+    }
+    bool show_unit = card->unit[0] != '\0';
 
     lv_obj_set_style_border_color(cv->card, style.border_color, 0);
     lv_obj_set_width(cv->label_lbl, inner_w);
@@ -312,26 +310,13 @@ static void home_apply_degraded_banner(const char *prefix, const char *fallback,
     home_set_banner(buf, ROCK_COLOR_WARN, ROCK_COLOR_WARN);
 }
 
-static bool home_card_degraded(const rock_gui_dashboard_card_t *card)
-{
-    return !card->has_value || card->quality != ROCK_GUI_DASHBOARD_QUALITY_OK ||
-           card->freshness != ROCK_GUI_DASHBOARD_FRESHNESS_FRESH;
-}
-
 static void home_apply_content(const rock_gui_dashboard_model_t *model,
                                const rock_gui_dashboard_sensor_section_t *section,
+                               const rock_gui_dashboard_card_t *const *cards,
                                uint32_t count)
 {
     bool offline = model->state == ROCK_GUI_DASHBOARD_STATE_OFFLINE;
     bool transport_stale = !offline && model->state != ROCK_GUI_DASHBOARD_STATE_READY;
-    bool section_stale = section->status == ROCK_GUI_DASHBOARD_SECTION_STALE;
-    bool global_stale = transport_stale || section_stale;
-    bool any_degraded = false;
-    for (uint32_t i = 0; i < count; i++) {
-        if (home_card_degraded(&section->items[i])) any_degraded = true;
-    }
-    bool partial = gui_home_reason_is_partial(section->reason) ||
-                   (section->status == ROCK_GUI_DASHBOARD_SECTION_FRESH && any_degraded);
 
     lv_obj_remove_flag(s_home.body, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(s_home.state_card, LV_OBJ_FLAG_HIDDEN);
@@ -340,13 +325,12 @@ static void home_apply_content(const rock_gui_dashboard_model_t *model,
         home_set_badge("Офлайн", ROCK_COLOR_MUTED);
         home_set_banner("Офлайн • показан сохранённый кэш", ROCK_COLOR_MUTED,
                         ROCK_COLOR_BORDER_SUBTLE);
-    } else if (global_stale) {
+    } else if (transport_stale) {
         home_set_badge("Устарело", ROCK_COLOR_WARN);
         home_apply_degraded_banner("Устарело", "данные неактуальны", section->reason);
-    } else if (partial) {
-        home_set_badge("Частично", ROCK_COLOR_WARN);
-        home_apply_degraded_banner("Частично", "часть датчиков недоступна", section->reason);
     } else {
+        // Hidden degraded cards are not shown, so a Ready snapshot with at least
+        // one visible fresh card stays "Актуально" rather than "Частично".
         home_set_badge("Актуально", ROCK_COLOR_GREEN);
         home_apply_fresh_banner(section, count);
     }
@@ -354,7 +338,7 @@ static void home_apply_content(const rock_gui_dashboard_model_t *model,
     int32_t card_w = 249;
     home_layout_cards(count, &card_w);
     for (uint32_t i = 0; i < count; i++) {
-        home_apply_card(&s_home.cards[i], &section->items[i], card_w, offline, global_stale);
+        home_apply_card(&s_home.cards[i], cards[i], card_w, offline, transport_stale);
     }
 }
 
@@ -363,6 +347,7 @@ static void home_apply_no_content(const rock_gui_dashboard_model_t *model,
                                   uint32_t count)
 {
     bool offline = model->state == ROCK_GUI_DASHBOARD_STATE_OFFLINE;
+    bool transport_stale = !offline && model->state != ROCK_GUI_DASHBOARD_STATE_READY;
     char detail[192];
     home_compose_detail(detail, sizeof(detail), section->reason,
                         model->state == ROCK_GUI_DASHBOARD_STATE_READY ? NULL : model->diagnostic);
@@ -389,17 +374,18 @@ static void home_apply_no_content(const rock_gui_dashboard_model_t *model,
                              ROCK_ICON_BOLT, ROCK_COLOR_WARN, "Датчики дома не настроены",
                              "В RockServer не выбраны датчики Home Assistant или Яндекс Дом");
     } else if (offline) {
+        char with_offline[256];
         if (detail[0]) {
-            char with_offline[256];
             snprintf(with_offline, sizeof(with_offline), "Нет связи с RockServer • %s", detail);
-            home_show_state_card("Офлайн", ROCK_COLOR_MUTED, ROCK_ICON_WIFI, ROCK_COLOR_MUTED,
-                                 "Датчики дома недоступны", with_offline);
         } else {
-            home_show_state_card("Офлайн", ROCK_COLOR_MUTED, ROCK_ICON_WIFI, ROCK_COLOR_MUTED,
-                                 "Датчики дома недоступны",
-                                 "Нет связи с RockServer • данные не получены");
+            snprintf(with_offline, sizeof(with_offline), "Нет связи с RockServer • %s",
+                     count > 0 ? "актуальных данных нет" : "данные не получены");
         }
-    } else if (section->status == ROCK_GUI_DASHBOARD_SECTION_STALE) {
+        home_show_state_card("Офлайн", ROCK_COLOR_MUTED, ROCK_ICON_WIFI, ROCK_COLOR_MUTED,
+                             count > 0 ? "Нет актуальных датчиков дома"
+                                       : "Датчики дома недоступны",
+                             with_offline);
+    } else if (section->status == ROCK_GUI_DASHBOARD_SECTION_STALE || transport_stale) {
         home_show_state_card("Устарело", ROCK_COLOR_WARN, ROCK_ICON_BOLT, ROCK_COLOR_WARN,
                              "Нет актуальных датчиков дома",
                              detail[0] ? detail : "Данные умного дома устарели и недоступны");
@@ -407,6 +393,12 @@ static void home_apply_no_content(const rock_gui_dashboard_model_t *model,
         home_show_state_card("Пусто", ROCK_COLOR_MUTED, ROCK_ICON_CROSS, ROCK_COLOR_MUTED,
                              "Нет датчиков дома",
                              "В RockServer не добавлены датчики умного дома");
+    } else if (count > 0) {
+        // The snapshot had cards, but every card was stale/unavailable/unknown
+        // and was filtered out; never show old or fabricated values as current.
+        home_show_state_card("Недоступно", ROCK_COLOR_ERROR, ROCK_ICON_CROSS, ROCK_COLOR_ERROR,
+                             "Нет актуальных датчиков дома",
+                             detail[0] ? detail : "Актуальные датчики умного дома не получены");
     } else {
         home_show_state_card("Недоступно", ROCK_COLOR_ERROR, ROCK_ICON_CROSS,
                              ROCK_COLOR_ERROR, "Датчики дома недоступны",
@@ -425,10 +417,13 @@ void gui_home_apply_state(const rock_gui_dashboard_model_t *state)
     const rock_gui_dashboard_sensor_section_t *section = &state->home;
     uint32_t count = section->item_count;
     if (count > ROCK_GUI_DASHBOARD_MAX_ITEMS) count = ROCK_GUI_DASHBOARD_MAX_ITEMS;
-    bool content = state->has_snapshot && count > 0 &&
+    const rock_gui_dashboard_card_t *visible[ROCK_GUI_DASHBOARD_MAX_ITEMS];
+    uint32_t visible_count = 0;
+    if (state->has_snapshot) visible_count = home_collect_actual(section, count, visible);
+    bool content = state->has_snapshot && visible_count > 0 &&
                    section->status != ROCK_GUI_DASHBOARD_SECTION_UNAVAILABLE;
     if (content) {
-        home_apply_content(state, section, count);
+        home_apply_content(state, section, visible, visible_count);
     } else {
         home_apply_no_content(state, section, count);
     }
