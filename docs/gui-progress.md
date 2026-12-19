@@ -693,6 +693,28 @@ rejects truncated or interleaved RLE data.
 - Boot verified ESP32-P4 revision 1.3, ST7701, GT911, ES8311/I2S, the 256 KiB
   player ring, and `FFT self-check: PASS`. The analyzer reported Core 0,
   256 points, and 25 Hz.
+## Post-deploy live verification (DASH-01/02/08 on production 52fc516) - 2026-12-19
+
+- **Production/server state:** production now runs `52fc5160e9f94cf4b5f5fee893b43ce3c45be9cc` (`status=succeeded`, `readiness=passed`, image `sha256:40061ef4...`, catalog `2026.08.2-mobile.1` 16,825). `protocol.welcome` advertises `capabilities: ["dashboard"]`; HA bridge `normalization.py` was synced (`7ba385a4...`) and owner allowlist updated without credential rotation to weather + six Glances PC sensors (HA `__init__.py` hash unchanged `8566848f...`). Browser HA overview reported `connected=true`, `online=true`, six sensors fresh and weather fresh with 6 daily forecast periods.
+- **Firmware/board:** no firmware code was changed in this rollout; COM6 was already running HEAD `2877460` build `build/rock_esp32.bin` `0x2d9ab0` bytes (2,988,720 B), SHA-256 `4DB1353175ED09686B0D7246214E73E66C8576E2B405FF83D739F99193140724` (no re-flash needed).
+- **Clean-boot live capture (COM6, sanitized, 12:19:52-12:23:30 UTC, ~3.4 min after esptool watchdog reset):** one `WSS start`/`WSS connected`, zero closes/reconnects, zero `protocol.error`, no `dashboard disabled: server lacks dashboard capability` log (capability present), five boot frames sent (hello/register/state/heartbeat/`dashboard.subscribe`), four `dashboard.snapshot` pushes (initial + live content changes; no `dashboard.unchanged` observed because content changed at resyncs), ten `device.heartbeat_ack` frames, `RockServer: OK` stable. Volume stayed 0 % (never raised above 5 %, no `VOL+`); playback stayed `playback=2` across four 30-second samples and final `CMD:UI:TAB:WEATHER|PC|HOME|RADIO` checks, `decode_errors=0`, `reconnects=0`, station name `RadCap - Black Death Metal` correct. One PCM ring underrun counter increment (0 -> 1 at ~134 s) occurred during the capture session; hysteresis refilled 262,144 bytes and playback continued without transport errors (short-session jitter; the earlier 30-minute follow-up soak was clean).
+- **Live UI values/screenshots (15:20 local, `docs/dash09-postdeploy-*.png`):**
+  - Weather `dash09-postdeploy-weather.png`: fresh (`Актуально`), `1.8 °C`, `Облачно`, humidity `96 %`, wind `15.1 km/h`, 3-day forecast `19.12-21.12` (`Осадки: 0 mm`), observed/updated `15:04`; mini-player `RadCap - Black Death ...`, `Играет`, `0 %`, `RockServer: OK`.
+  - PC `dash09-postdeploy-pc.png`: fresh (`Актуально`), updated `19.12 15:19`, six cards all fresh: CPU `2.1 %`, CPU temp `45 °C`, GPU temp `45 °C`, GPU load `0 %`, Memory `10.9 %`, Disk `20.1 %`.
+  - Home `dash09-postdeploy-home.png`: stale (`Устарело`, banner `Устарело • давно не обновлялось`) matching server `status=stale`, `reason=stale_observation`, `updated_at=11:34:12Z`; eight cards from `Яндекс Дом` with room groups `Кухня`/`Спальня` and source attribution on every card (`32 %`, `100 %`, `8.7 Вт`, `220 В`, `0.07 А`, `24.7 °C`, `94 %`, `54 %`).
+  - Radio `dash09-postdeploy-radio.png`: Now Playing `RadCap - Black Death Metal`, track `Thy Disease - Unity (Bonus T...`, `0 %`, spectrum bars live, `RockServer: OK`.
+- **Server cross-check:** owner `GET /api/v1/browser/dashboard` at 12:24 UTC returned weather `fresh` (units °C / % / km/h / mm, 3 forecast periods), PC `fresh` six cards with `source_label=Home Assistant` and group PC, Home `stale` (`reason=stale_observation`) with eight `yandex_smart_home` items (`source_label=Яндекс Дом`, groups Кухня/Спальня); earlier 12:07 UTC home was `fresh`/`partial_data` with mixed fresh/stale cards before the age threshold. No native IDs or fabricated zeros in payloads.
+- **Live-verified vs fixture-only:** live on the board are capability-gated subscription, `dashboard.snapshot` delivery, live Weather (fresh), PC (fresh six cards) and Home (stale, real Yandex values with source labels), persistent player/tab switching with `playback=2`, and the station name. Still fixture/host-only or not exercised live: physical GT911 touch, network-cut/offline navigation, live server restart/reconnect, live remote/voice `display.show_view(sensor_grid)`, audible playback above 0 % (volume kept at 0 %), and Yandex Home refresh. The earlier pre-deploy `dash09-weather-live.png`, `dash09-pc-live.png`, `dash09-home-live.png` remain as historical `unsupported_server` evidence and were not overwritten.
+- **Residual non-dashboard finding:** during one earlier pre-verification reboot (before the clean capture), a device-state full-snapshot revision collision with the server's in-memory projection produced `device.resync_requested` and a 1008 close; the board reconnected automatically within ~2 s. The clean-boot capture above had zero closes/reconnects/protocol errors; this pre-existing device-state revision-reset/projection corner case is noted as a follow-up. HA logs one expected reconnect warning when the selection epoch changes; no repeated warnings/forecast errors over >19 min including the 15-minute refresh.
+
+![Post-deploy live Weather fresh](dash09-postdeploy-weather.png)
+
+![Post-deploy live PC fresh](dash09-postdeploy-pc.png)
+
+![Post-deploy live Home stale with Yandex source labels](dash09-postdeploy-home.png)
+
+![Post-deploy live Radio playing RadCap - Black Death Metal](dash09-postdeploy-radio.png)
+
 - The final-image RE-5 hardware sequence passed all five sections. Its acceptance
   run reached 52 underruns during the 16 kHz to 44.1 kHz transition, then stayed
   at 52 at every 5-second sample through 30 seconds. Steady-state growth was

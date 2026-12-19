@@ -89,3 +89,22 @@
   -0.45 B/s over 29.6 min vs -264 B/s baseline, no new underruns, PCM rate
   192,012.5 B/s matching feeder 192,012.3 B/s). No server/contract change
   was needed for either fix.
+- Post-deploy live verification on 2026-12-19 (production server
+  `52fc5160e9f94cf4b5f5fee893b43ce3c45be9cc`, `readiness=passed`; board COM6
+  already on final build `0x2d9ab0` / SHA-256 `4DB1353175ED...`, HEAD
+  `2877460`): clean-boot 3.4-minute capture showed one `WSS start`/`WSS
+  connected`, zero closes/reconnects/protocol errors, capability present (no
+  `dashboard disabled` log), `dashboard.subscribe` accepted and four
+  `dashboard.snapshot` frames received, ten heartbeat ACKs, volume 0 %,
+  `playback=2` across Weather/PC/Home/Radio switches, `RockServer: OK` and
+  station name `RadCap - Black Death Metal`. Live Weather (fresh 1.8 °C
+  cloudy, 96 %, 15.1 km/h, 3-day forecast), PC (fresh six cards: 2.1 % CPU,
+  45 °C CPU/GPU, 0 % GPU load, 10.9 % memory, 20.1 % disk) and Home (stale
+  `stale_observation` with eight `Яндекс Дом` cards and room/source labels)
+  screenshots are `dash09-postdeploy-{weather,pc,home,radio}.png`; the older
+  `dash09-*-live.png` captures remain pre-deploy unavailable-server history.
+  One PCM ring underrun counter 0 -> 1 at ~134 s was absorbed by hysteresis;
+  physical touch, network-cut/offline, server-restart/reconnect, live
+  remote/voice presentation and audible >0 % volume remain unverified (volume
+  kept at 0 %). Full details in `gui-progress.md` and
+  `plan-esp32-dashboards.md`.
