@@ -821,3 +821,65 @@ rejects truncated or interleaved RLE data.
   (live-read numeric Yandex properties stay `fresh`/`ok`, old `updated_at`
   kept only as metadata) is implemented uncommitted in `C:\repos\rockserver`
   and not deployed.
+
+## Post-deploy live verification: Yandex freshness on server 53e533b - 2026-12-19
+
+- **Production/server:** production now runs commit
+  `53e533b74228544c0c1f42f296919405a86afba0` (`status=succeeded`,
+  `readiness=passed`, `image_id=sha256:6333e66183b7ed34f88074bc69fbb2688d60a41988897c02b2ef8ec4412a7fb2`,
+  prior `52fc516`); `/health/ready` HTTP 200 `{"status":"ok"}`. Owner
+  `GET /api/v1/browser/dashboard` returned `home` **`status=fresh`** with no
+  reason, `updated_at=2026-12-19T12:40:30Z`, and all eight `Яндекс Дом` cards
+  `quality=ok`/`freshness=fresh` (Кухня: Влажность 30 %, Заряд батареи 100 %,
+  Мощность 8.7 Вт, Напряжение 220 В, Сила тока 0.07 А, Температура 24.7 °C,
+  Уровень сигнала 91 %; Спальня: Влажность 54 %). The provider sensor list
+  showed the bedroom humidity card's old `updated_at=2022-12-20T01:14:27Z`
+  (and 2024-10-28 battery / 2022-12-20 temperature sensors) plus kitchen socket
+  values without `updated_at` — all stayed live `fresh`/`ok`, and section
+  `updated_at` remained observation metadata (not server now). Weather fresh
+  (cloudy 1.9 °C, 96 %, 15.1 km/h, 3-day forecast); PC fresh/`partial_data`
+  (CPU 1.7-2.4 %, CPU temp 45 °C, GPU temp 45 °C, Memory 10.9-11.0 % fresh;
+  GPU load 0 % and Disk 20.1 % stale from 12:04:52Z HA observations).
+  Temporary browser/native sessions were deleted immediately (zero rows
+  remained); no tokens/cookies/native IDs logged.
+- **ETag/revision (device endpoint):** temporary native session returned 200
+  with `Cache-Control: private, no-cache`, strong ETag
+  `"sha256:6d567e6b..."`, `X-Dashboard-Revision: 6`; `If-None-Match` returned
+  304 empty body with the same ETag/revision; a second plain read 1.5 s later
+  changed only `generated_at` and kept the same semantic snapshot/ETag/
+  revision; malformed `?owner=1` -> 400 `malformed_request`; unauthenticated
+  -> 401 `authentication_required`. Browser dashboard has no ETag by design.
+- **Board (COM6, HEAD `e489ac8`, already-flashed `0x2d9bf0` bytes / 2,989,040
+  B, SHA-256 `73404D4F0A7682AFD33DE343A6C9144DCBF978516437E12E32BA70A3B57416AF`):**
+  the board was still pinned by a previous diagnostic `CMD:UI:DASH:*` fixture
+  (`s_debug_hold`, showing synthetic `99999.9` values), so it was rebooted via
+  standard `esptool --after watchdog-reset run` (no write/erase, NVS
+  preserved). Clean-boot capture (uptime 0-302 s) showed one `WSS start`/
+  `WSS connected`, NVS Wi-Fi, health 200, zero closes/reconnects/`protocol.error`,
+  no `dashboard disabled` log, initial `dashboard.snapshot` at ~21 s plus
+  60-second resync snapshots, repeated `device.heartbeat_ack` (6 in final
+  65-second window), `RockServer: OK` stable, RSSI -44..-46 dBm, volume 0 %
+  (no `VOL+`, never above 5 %).
+- **Live UI/screenshots:** new `docs/dash09-postdeploy-home-fresh.png`
+  (800x480, 16:26 local; live snapshot updated 16:22 local) shows Home badge
+  `Актуально`, `Обновлено: 19.12 16:22 • датчиков: 8`, all eight `Яндекс Дом`
+  cards `Актуально` with `Кухня`/`Спальня` groups (Влажность 29 %, Заряд
+  батареи 100 %, Мощность 8.7 Вт, Напряжение 220 В, Сила тока 0.07 А,
+  Температура 24.6 °C, Уровень сигнала 91 %, Влажность 54 %; an earlier live
+  capture showed 30 %/24.7 °C, confirming resync updates). Weather fresh
+  (`1.9 °C Облачно`, 96 %, 15.1 km/h, 3-day forecast); PC `Частично` with
+  GPU load/Disk `Устарело` and four fresh cards matching server `partial_data`;
+  Radio/catalog/player smoke: 20 rows, `181.FM — Classic Buzz` started
+  (`playback=2`, `Garbage - Special (Pop Mix)`, live spectrum, counters
+  advancing, `decode_errors=0`, `reconnects=0`, one startup pre-roll PCM ring
+  underrun 0->1 absorbed by hysteresis), then `CMD:UI:STOP` restored stopped
+  state (`playback=4`) and Radio view. `dash09-postdeploy-{weather,pc,home,radio}.png`
+  and earlier captures were not overwritten.
+- **Residual:** PC GPU load/Disk remain stale until HA delivers newer
+  observations; diagnostic `CMD:UI:DASH:*` fixture pin blocks live dashboard
+  updates until reboot (expected fixture behavior); physical touch, offline/
+  network cut, live server restart/reconnect, live voice/remote presentation
+  and audible >0 % volume remain unverified; no commits/pushes (docs only);
+  `git diff --check` clean; no secrets in docs/logs.
+
+![Post-deploy live Home fresh with all eight Yandex cards](dash09-postdeploy-home-fresh.png)

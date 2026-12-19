@@ -108,3 +108,35 @@
   remote/voice presentation and audible >0 % volume remain unverified (volume
   kept at 0 %). Full details in `gui-progress.md` and
   `plan-esp32-dashboards.md`.
+- Post-deploy Yandex-freshness verification on 2026-12-19 (production server
+  `53e533b74228544c0c1f42f296919405a86afba0`, `readiness=passed`, image
+  `sha256:6333e66183b7ed34f88074bc69fbb2688d60a41988897c02b2ef8ec4412a7fb2`;
+  board COM6 already on HEAD `e489ac8`, build `0x2d9bf0` / 2,989,040 B,
+  SHA-256 `73404D4F0A7682AFD33DE343A6C9144DCBF978516437E12E32BA70A3B57416AF`,
+  no re-flash): `GET /api/v1/browser/dashboard` returned `home status=fresh`
+  with all eight `Яндекс Дом` cards `fresh`/`ok` including the Спальня
+  Влажность 54 % card with old provider `updated_at=2022-12-20T01:14:27Z`
+  (also 2024-10-28/2022-12-20 provider sensors), no reason, section
+  `updated_at=2026-12-19T12:40:30Z`; weather fresh; PC fresh/`partial_data`
+  (GPU load/Disk stale from 12:04:52Z HA observations, four fresh cards);
+  temporary browser/native sessions removed (0 rows), device endpoint ETag
+  `"sha256:6d567e6b..."` / revision 6 stable and `If-None-Match` -> 304.
+  A prior `CMD:UI:DASH:*` fixture pin (`s_debug_hold`) was cleared by a
+  standard esptool watchdog-reset reboot (no erase, NVS preserved);
+  clean-boot capture showed one `WSS connected`, no closes/reconnects/protocol
+  errors, no `dashboard disabled`, initial + 60-second resync
+  `dashboard.snapshot`, heartbeat ACKs 6 in final 65 s, `RockServer: OK`
+  stable, volume 0 % (no `VOL+`), RSSI -44..-46 dBm. New live screenshot
+  `docs/dash09-postdeploy-home-fresh.png` shows Home `Актуально`,
+  `Обновлено: 19.12 16:22 • датчиков: 8`, all eight cards `Актуально` with
+  `Яндекс Дом` source and Кухня/Спальня groups (Влажность 29 %, Заряд 100 %,
+  Мощность 8.7 Вт, Напряжение 220 В, Сила тока 0.07 А, Температура 24.6 °C,
+  Сигнал 91 %, Влажность 54 %); Weather fresh (1.9 °C cloudy, 96 %,
+  15.1 km/h, 3-day forecast); PC partial matching server; Radio/catalog/
+  player smoke `181.FM — Classic Buzz` playing (`Garbage - Special (Pop Mix)`,
+  `playback=2`, counters advancing, `decode_errors=0`, `reconnects=0`, one
+  startup pre-roll underrun 0->1 absorbed) then STOP restored stopped state
+  at 0 % volume. Residual: PC GPU load/Disk stale until HA updates; fixture
+  pin blocks live updates until reboot; physical touch/offline/server-restart/
+  voice/audible >0 % still unverified. No commits/pushes (docs only);
+  `git diff --check` clean; no secrets in docs/logs.
