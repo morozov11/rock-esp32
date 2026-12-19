@@ -42,7 +42,7 @@ bool s_source_start_ok = false;
 rock_ring_t s_ring = {0};
 bool s_tap_joined = false;
 uint64_t s_tap_pos = 0;
-int64_t s_tap_budget = 0;
+int64_t s_tap_budget_scaled = 0;
 int64_t s_tap_last_refill_us = 0;
 
 bool relay_stopped(void)
@@ -267,7 +267,7 @@ static void source_tap_join(void)
     s_tap_pos = rock_ring_join_position(&s_ring, relay_cushion_bytes());
     // Full burst credit at join: the initial cushion is readable
     // immediately so the PCM preroll fills without a pacing delay.
-    s_tap_budget = RELAY_TAP_BURST_BYTES;
+    s_tap_budget_scaled = (int64_t)RELAY_TAP_BURST_BYTES * RELAY_TAP_BUDGET_SCALE;
     s_tap_last_refill_us = esp_timer_get_time();
     s_tap_joined = true;
     ESP_LOGI(TAG, "Speaker tap joined the %s ring behind the live edge",
@@ -282,17 +282,31 @@ static void source_tap_join(void)
 static size_t source_tap_paced_cap(size_t cap)
 {
     int64_t now_us = esp_timer_get_time();
-    s_tap_budget += (now_us - s_tap_last_refill_us)
-        * (int64_t)RELAY_PCM_BYTES_PER_SEC / 1000000;
+    int64_t delta_us = now_us - s_tap_last_refill_us;
+    if (delta_us < 0) {
+        delta_us = 0;
+    }
+    // Credit above one burst is clamped below; bound the multiply so a long
+    // pause (RX flow-control while the ring is full) cannot overflow on resume.
+    const int64_t max_delta_us = 2 * 1000000;
+    if (delta_us > max_delta_us) {
+        delta_us = max_delta_us;
+    }
+    // Keep sub-byte credit in fixed point. Truncating bytes on every call
+    // lost ~0.15% of realtime at the RX polling rate and slowly drained the
+    // speaker PCM ring even when upstream delivered exactly realtime.
+    s_tap_budget_scaled += delta_us * (int64_t)RELAY_PCM_BYTES_PER_SEC;
+    const int64_t max_scaled = (int64_t)RELAY_TAP_BURST_BYTES * RELAY_TAP_BUDGET_SCALE;
+    if (s_tap_budget_scaled > max_scaled) {
+        s_tap_budget_scaled = max_scaled;
+    }
+    if (s_tap_budget_scaled < 0) {
+        s_tap_budget_scaled = 0;
+    }
     s_tap_last_refill_us = now_us;
-    if (s_tap_budget > RELAY_TAP_BURST_BYTES) {
-        s_tap_budget = RELAY_TAP_BURST_BYTES;
-    }
-    if (s_tap_budget < 0) {
-        s_tap_budget = 0;
-    }
+    uint64_t budget_bytes = (uint64_t)(s_tap_budget_scaled / RELAY_TAP_BUDGET_SCALE);
     uint64_t ahead = s_ring.end - s_tap_pos;
-    uint64_t paced = ahead < (uint64_t)s_tap_budget ? ahead : (uint64_t)s_tap_budget;
+    uint64_t paced = ahead < budget_bytes ? ahead : budget_bytes;
     // 48 kHz stereo 16-bit PCM: the grant must stay a whole-sample-frame
     // (4-byte) multiple or the player's PCM ring byte-shifts and the DAC
     // emits white noise until the stream restarts. Ring positions and
@@ -323,8 +337,11 @@ int rock_source_read(uint8_t *out, size_t cap)
         }
     }
     rock_ring_read_result_t r = rock_ring_read(&s_ring, s_tap_pos, out, read_cap, &n);
-    if (s_tap_budget > 0 && !s_passthrough) {
-        s_tap_budget -= (int64_t)n;
+    if (!s_passthrough) {
+        s_tap_budget_scaled -= (int64_t)n * RELAY_TAP_BUDGET_SCALE;
+        if (s_tap_budget_scaled < 0) {
+            s_tap_budget_scaled = 0;
+        }
     }
     if (r == ROCK_RING_READ_OVERRUN) {
         s_tap_pos = rock_ring_clamp_position(&s_ring, s_tap_pos, relay_cushion_bytes());

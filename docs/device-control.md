@@ -102,6 +102,21 @@ Identical `text` and `now_playing` replays remain complete no-ops with unchanged
 existing render paths. No temporary view is used; tab return is manual as
 decided, so closing-view restoration does not apply.
 
+## Station playback display name
+
+`station.play_stream` carries the resolved catalog presentation in the
+RockServer contract field `station.name` (`StationPresentation`, RS-9, bounded
+1..128 characters). The player parser accepts that nested field and, for older
+diagnostics/fixtures only, the legacy flat hints `station_name`, `display_name`
+and `title`; every hint is bounded to 1..128 characters and an empty or
+oversized hint is ignored instead of rejecting playback. On receipt the
+firmware caches the hint by `station_id`, so direct `station_id` playback
+(serial `CMD:UI:STATIONID:<id>`, voice/server-initiated `station.play_station`
+or a resume without a previously browsed catalog page) shows the human-readable
+station name in Now Playing, the mini-player and the ticker. Unknown ids
+without a server hint still fall back to the stable station id. Playback state
+and `state.full` continue to expose only the stable `station_id`.
+
 ## Configuration
 
 `sdkconfig` is ignored by Git. It contains the local Wi-Fi SSID/password, RockServer HTTPS base URL,

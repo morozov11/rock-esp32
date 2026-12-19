@@ -68,6 +68,27 @@ impl PlayerCommand {
     }
 }
 
+/// Extracts the optional bounded station display hint from a resolved
+/// `station.play_stream` body. The RockServer contract carries the catalog
+/// name as `station.name` (`StationPresentation`, RS-9); flat aliases are
+/// accepted for older diagnostics/fixtures but never bypass the 1..=128 char
+/// bound. A malformed hint is ignored instead of rejecting playback.
+fn station_name_hint(body: &serde_json::Map<String, Value>) -> Option<String> {
+    let nested = body
+        .get("station")
+        .and_then(Value::as_object)
+        .and_then(|station| station.get("name"))
+        .and_then(Value::as_str);
+    let flat = ["station_name", "display_name", "title"]
+        .into_iter()
+        .find_map(|key| body.get(key).and_then(Value::as_str));
+    nested
+        .into_iter()
+        .chain(flat)
+        .find(|name| bounded(name, 1, 128))
+        .map(str::to_string)
+}
+
 /// Parses resolved stream, playback, and volume commands targeted at this player.
 pub fn player_command(frame: &Envelope) -> Result<PlayerCommand, &'static str> {
     if frame.kind != "device.command" {
@@ -112,12 +133,7 @@ pub fn player_command(frame: &Envelope) -> Result<PlayerCommand, &'static str> {
                 .and_then(Value::as_str)
                 .ok_or("invalid_payload")?;
             validate_stream_uri(stream_uri).map_err(|_| "invalid_payload")?;
-            let station_name = body
-                .get("station_name")
-                .or_else(|| body.get("display_name"))
-                .or_else(|| body.get("title"))
-                .and_then(Value::as_str)
-                .map(|s| s.to_string());
+            let station_name = station_name_hint(body);
             Ok(PlayerCommand::PlayStream {
                 command_id: command_id.into(),
                 station_id: station_id.into(),
@@ -395,6 +411,49 @@ mod tests {
                 stream_uri: "https://stream.example.com:8443/live.mp3".into(),
             }
         );
+    }
+
+    #[test]
+    fn parses_station_presentation_name_hint() {
+        let frame = command(json!({
+            "name": "station.play_stream",
+            "source": "rockserver_catalog",
+            "station_id": "station.rock_classic",
+            "station": {"name": "Rock Classic", "icon_url": null},
+            "stream_uri": "https://stream.example.com:8443/live.mp3"
+        }));
+        let Ok(PlayerCommand::PlayStream { station_name, .. }) = player_command(&frame) else {
+            panic!("expected PlayStream");
+        };
+        assert_eq!(station_name.as_deref(), Some("Rock Classic"));
+
+        // Older flat hint aliases remain accepted and bounded.
+        let flat = command(json!({
+            "name": "station.play_stream",
+            "source": "rockserver_catalog",
+            "station_id": "station.rock_classic",
+            "station_name": "Flat Name",
+            "stream_uri": "https://stream.example.com/live.mp3"
+        }));
+        let Ok(PlayerCommand::PlayStream { station_name, .. }) = player_command(&flat) else {
+            panic!("expected PlayStream");
+        };
+        assert_eq!(station_name.as_deref(), Some("Flat Name"));
+
+        // Empty or oversized hints are ignored instead of blocking playback.
+        for hint in [String::new(), "x".repeat(129)] {
+            let bad = command(json!({
+                "name": "station.play_stream",
+                "source": "rockserver_catalog",
+                "station_id": "station.rock_classic",
+                "station": {"name": hint, "icon_url": null},
+                "stream_uri": "https://stream.example.com/live.mp3"
+            }));
+            let Ok(PlayerCommand::PlayStream { station_name, .. }) = player_command(&bad) else {
+                panic!("expected PlayStream");
+            };
+            assert_eq!(station_name, None);
+        }
     }
 
     #[test]

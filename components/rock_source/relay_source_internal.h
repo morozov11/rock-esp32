@@ -53,6 +53,10 @@
 // PCM speaker tap pacing burst: the media-clock token bucket may grant up to
 // 1 s of PCM at once (fast preroll start, smooth bank drain afterwards).
 #define RELAY_TAP_BURST_BYTES (RELAY_PCM_BYTES_PER_SEC)
+// Fixed-point scale for the tap token bucket (bytes * 1e6): per-call integer
+// truncation of the byte credit lost ~0.15% of realtime and slowly drained the
+// speaker PCM ring even when upstream was realtime.
+#define RELAY_TAP_BUDGET_SCALE 1000000LL
 #define RELAY_CONTENT_TYPE_MAX 96
 #define ICY_METADATA_BUF_SIZE 512
 
@@ -144,7 +148,7 @@ extern bool s_source_start_ok;
 extern rock_ring_t s_ring;
 extern bool s_tap_joined;
 extern uint64_t s_tap_pos;
-extern int64_t s_tap_budget;
+extern int64_t s_tap_budget_scaled;
 extern int64_t s_tap_last_refill_us;
 
 // relay_stream_io.c

@@ -39,3 +39,53 @@
   reconnect/offline transitions were accepted by the owner. The combined
   firmware and hardware evidence is recorded in `plan-control.md` and
   `gui-progress.md`.
+- DASH-09 verification on 2026-12-18: final ESP-IDF 6.1 build
+  `rock_esp32.bin` `0x2d98d0` bytes (2,988,240 bytes), SHA-256
+  `EF487A00932E1200D2E219B4758BE6106D840D15E6938FD762857DA22951B394`,
+  `0x516730` bytes (64%) free in the smallest app slot, was app-only flashed to
+  COM6 at `0x20000` (hash verified, NVS/OTA preserved). Boot verified ESP32-P4,
+  32 MB PSRAM, GT911, ES8311/I2S, the 2 MiB PSRAM player ring, FFT self-check
+  PASS, `WSS connected`, and the dashboard capability gate (`dashboard disabled:
+  server lacks dashboard capability` against production E10 `6d6cd06`). Tab
+  selection/view callbacks (`CMD:UI:TAB:*`, `CMD:VIEW:*`) were verified on all
+  four 800x480 views; live playback continued across Weather/PC/Home/Radio
+  switches (`playback=2`, no new underruns, decode errors or reconnects).
+  Live Weather/PC/Home show the explicit `Недоступно`/`unsupported_server`
+  state; offline/fresh/max fixture captures on the final build show readable,
+  non-overflowing layouts (fixture-only, not live delivery). Physical panel
+  touch, live network-loss/offline navigation, live reconnect/server restart,
+  and live remote/voice `display.show_view` delivery were not automated on the
+  board and remain host/contract + fixture-covered limitations pending the
+  server deploy. Soak test (32 minutes, 32 samples at 60 s) ran live
+  playback against production with `playback=2`/`ui view=NP` throughout, zero
+  resets/panics/watchdog, `decode_errors=0`, `reconnects=0`, heap ~27.53 MB
+  (-3,276 B), internal free 148.6–152.2 KB, PSRAM free ~27.38 MB stable, FPS
+  21–24, spectrum CPU 1.15–1.38% and stack_free 3132 B, one WSS session on its
+  boot connection with 124 heartbeat ACKs and 0 closes/protocol errors.
+  Residual: two PCM-ring underruns occurred (counter 1 -> 3 at uptime 667.5 s
+  and 1819.2 s) after long ring drains on the live delivery path; hysteresis
+  refilled 262,144 bytes and playback resumed within ~1.1 s; tab switching
+  added none. Strict no-new-underrun soak criterion is therefore not met and
+  needs an audio/stream-pacing follow-up.
+  Host checks: 44 unit + 25 device-control contract tests passed;
+  `git diff --check` clean; `cargo fmt --check` keeps pre-existing drift in
+  untouched Rust files.
+- DASH-09 follow-up on 2026-12-19 (uncommitted): fixed two issues found by the
+  DASH-09 review/hardware run. (1) Now Playing/mini-player showed the
+  Radio Browser `station_id` (`rb-71e6...`) instead of the station name because
+  `station.play_stream` parsing looked only at legacy flat hint fields and
+  ignored the actual RockServer `station.name` presentation object; direct
+  `CMD:UI:STATIONID` also had no catalog page in the station-name cache. The
+  parser now accepts bounded nested `station.name` (and bounded legacy flat
+  hints), caches it and displays `RadCap - Black Death Metal` on the board at
+  volume 0% (screenshot `dash09-followup-radio-name.png`). (2) The DASH-09
+  soak's 1 -> 3 PCM-ring underruns were traced to the PCM speaker tap token
+  bucket in `rock_source.c`: per-call integer byte truncation lost ~0.15% of
+  realtime (measured PCM ring drain ~264 B/s at steady state while feeder
+  delivery was 43.06 fps / ~192 KB/s realtime and I2S consumption was
+  ~191.97 KB/s). The tap now accumulates credit in fixed point (`bytes * 1e6`);
+  board measurement after the fix and the repeat soak are recorded in
+  `gui-progress.md` and `plan-esp32-dashboards.md` (fixed build ring slope
+  -0.45 B/s over 29.6 min vs -264 B/s baseline, no new underruns, PCM rate
+  192,012.5 B/s matching feeder 192,012.3 B/s). No server/contract change
+  was needed for either fix.

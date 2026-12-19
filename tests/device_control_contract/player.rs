@@ -32,6 +32,25 @@ fn station_play_stream_command_parsing_and_boundaries() {
         }
     );
 
+    // RockServer RS-9 presentation is nested under `station`; the bounded
+    // display name reaches PlayStream without requiring a prior catalog page.
+    let with_presentation = make_frame(json!({
+        "name": "station.play_stream",
+        "source": "rockserver_catalog",
+        "station_id": "station.rock_classic",
+        "station": {"name": "Fixture Rock Classic", "icon_url": null},
+        "stream_uri": "https://stream.rockcast.example/live.mp3"
+    }));
+    assert_eq!(
+        device_control::player_command(&with_presentation).unwrap(),
+        device_control::PlayerCommand::PlayStream {
+            command_id: "60000000-0000-4000-8000-000000000001".into(),
+            station_id: "station.rock_classic".into(),
+            station_name: Some("Fixture Rock Classic".into()),
+            stream_uri: "https://stream.rockcast.example/live.mp3".into(),
+        }
+    );
+
     // Source must be rockserver_catalog
     let invalid_source = make_frame(json!({
         "name": "station.play_stream",

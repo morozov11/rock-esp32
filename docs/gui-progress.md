@@ -396,6 +396,193 @@
 - **Fix (rockserver):** added optional `capabilities: ["dashboard"]` to `protocol.welcome` (`src/http/control/protocol.rs`, `src/http/control.rs`), documented it in OpenAPI `ProtocolWelcomePayload` (backward-compatible optional v1 extension) and updated the canonical fixture/README. Old firmware ignores the extra field; the new server still accepts `dashboard.subscribe`. **Deployment remains required:** production is still pre-DASH-02, so dashboard data will stay `unavailable_server` until the committed DASH-01/02/08 server plus this capability field is deployed; the fixed firmware is safe with the current production server meanwhile.
 - **Verification:** `cargo test --offline --target x86_64-pc-windows-msvc` passed 44 unit + 25 contract tests in `rock-esp32` (including new capability-gating and legacy-no-subscribe tests) and the full `rockserver` suite (356 lib + 4 cleanup + 9 deploy + 12 device catalog + 4 device dashboard + 1 log guard + 21 OpenAPI + 9 personal sync + 12 search + 8 search eval + 6 voice command + 22 voice stream + 15 STT proxy; 31 PostgreSQL and 5 eval tests ignored) plus strict Clippy; ESP-IDF 6.1 build succeeded with `build/rock_esp32.bin` `0x2d98d0` bytes and `0x516730` bytes (64%) free. After app-only flash to COM6 (NVS/OTA preserved), the final build was observed through `serial` captures spanning uptime 3.4 s to 340.6 s (~5 min 25 s): one `WSS start` (uptime 13.9 s) and `WSS connected` (15.9 s), zero closes/reconnects, 17 `device.heartbeat_ack` frames, one `dashboard disabled: server lacks dashboard capability` log, zero `protocol.error`, zero `dashboard.subscribe` frames, and no reset/panic/watchdog lines. The `RockServer` header stayed stable and the dashboard screens reported `unavailable_server` (legacy server without DASH-02), with playback/catalog/heartbeat paths unaffected.
 
+## DASH-09 Verification, hardware acceptance, and release
+
+- **Firmware build identifier (final tree):** ESP-IDF v6.1, `build/rock_esp32.bin`
+  is `0x2d98d0` bytes (2,988,240 bytes), SHA-256
+  `EF487A00932E1200D2E219B4758BE6106D840D15E6938FD762857DA22951B394`.
+  The smallest app slot (`ota_0`, `0x7f0000` = 8,323,072 bytes) has
+  `0x516730` bytes (5,334,832 bytes, 64%) free. `esptool image_info` reports
+  a valid checksum and image validation hash
+  `9e19249d6943209e62f68a3c5ecaf16b2ee32e73017d3c0dd07a42c4bf795076`.
+- **Automated checks:** `cargo test --offline --target x86_64-pc-windows-msvc`
+  passed 44 unit tests and 25 device-control contract tests (no Rust changes
+  in DASH-09). `cargo fmt --check` still reports the pre-existing formatting
+  drift in untouched Rust files left as-is; `git diff --check` is clean.
+  In `rockserver`: `cargo fmt --check` clean, strict `cargo clippy --offline
+  --all-targets --all-features --target x86_64-pc-windows-msvc -- -D warnings`
+  clean, full `cargo test --offline --target x86_64-pc-windows-msvc` green
+  (356 lib + 4 account_cleanup + 9 deploy_security + 12 device_catalog_api +
+  4 device_dashboard_api + 1 logs_no_request_text_api + 21 openapi_contract +
+  9 personal_sync_api + 12 search_api + 8 search_eval + 6 voice_command_api +
+  22 voice_stream_api + 15 voice_stt_proxy_api; 31 gated PostgreSQL and
+  5 gated eval tests ignored), Python `unittest discover -s
+  home_assistant/tests -v` 6/6, `git diff --check` clean.
+- **Flash and boot (COM6, 800x480 ST7701 panel):** app-only
+  `write_flash -z 0x20000 build\rock_esp32.bin` to COM6 verified the hash and
+  preserved NVS/OTA data and the second app slot. Boot loaded the app from
+  `0x20000`, initialized 32 MB PSRAM, GT911 touch, ES8311/I2S, the 2 MiB PSRAM
+  player ring, and `FFT self-check: PASS`; the control session reached
+  `WSS connected` and logged `dashboard disabled: server lacks dashboard
+  capability` against current production (pre-DASH-02 E10 `6d6cd06`).
+- **Hardware acceptance results (live vs fixture-only):**
+  - **Tabs and callbacks:** all four tab buttons exist at 92x48 (Radio),
+    104x48 (Weather), 72x48 (PC), and 84x48 (Home) px in the bottom bar.
+    Physical finger touch on GT911 cannot be automated from the serial/remote
+    session, so the click/callback paths were exercised through
+    `CMD:UI:TAB:RADIO|WEATHER|PC|HOME` followed by `CMD:METRICS`
+    (`ui view=NP|WEATHER|PC|HOME`) and `CMD:VIEW:WEATHER|PC|HOME|NP` screenshot
+    callbacks; all returned 800x480 captures. Physical panel touch acceptance
+    remains an explicit manual/owner check for the new tabs.
+  - **Live playback across tabs:** a station was started through
+    `CMD:UI:STATIONID` against current production `rockplatform.win`
+    (`Pre-roll reached ...; playback started`), then switched
+    Weather -> PC -> Home -> Radio. At every sample `ui view` changed
+    (WEATHER/PC/HOME/NP), `playback=2`, `underruns=1` (unchanged across all
+    switches), `decode_errors=0`, `reconnects=0`, and decoded/net byte counters
+    advanced. One underrun was first observed after the heavy 13-screenshot
+    capture sequence while streaming (0 before, 1 after); plain tab switching
+    produced none.
+    Throughout the sequence the control session stayed connected (`WSS
+    connected`, heartbeat ACKs) and the header `RockServer: OK` stayed stable.
+  - **Live dashboard states (production pre-DASH-02):** Weather, PC and Home
+    show the explicit unavailable status card (`Недоступно` /
+    `unsupported_server`) with the persistent player bar; no fabricated data.
+    Captures: `dash09-radio-playing.png`, `dash09-weather-live.png`,
+    `dash09-pc-live.png`, `dash09-home-live.png`.
+  - **Fixture-only UI states (not live server delivery):** final-build captures
+    for Weather `FRESH`/`OFFLINE`/`MAX`, PC `PC_FULL`/`PC_OFFLINE`/`PC_MAX`, and
+    Home `HOME_MIXED`/`HOME_OFFLINE`/`HOME_MAX` via `CMD:UI:DASH:*` confirm
+    readable values, units, freshness labels, source pills and no clipping or
+    overflow at the bounded maximum lengths. Playback continued while these
+    fixture states were displayed. Existing DASH-05/06/07 goldens remain the
+    reference for the remaining stale/unavailable/empty/partial states.
+  - **Offline/stale/reconnect/remote-voice limitations:** there is no safe
+    serial command to drop Wi-Fi or the control socket without disturbing the
+    host/network/production server, and no serial trigger for
+    `display.show_view`/`show_text`/`now_playing`/voice. Those paths are covered
+    by host/contract tests and fixture-injected offline/stale screens only; live
+    network-loss navigation/playback, live reconnect/server-restart, and live
+    dashboard/voice delivery require the DASH-01/02/08 server deployment and are
+    not yet board-verified.
+- **Soak test (32 minutes):** live station playback ran 1920 s with 32 samples
+  at 60 s intervals on the Radio/Now Playing tab against production
+  `rockplatform.win` (firmware uptime ~389 s -> 2249 s). Playback stayed active
+  (`playback=2`, `ui view=NP` in all samples), with no reset/panic/watchdog,
+  `decode_errors=0`, `reconnects=0`, tasks constant 26, heap 27,528,471 ->
+  27,525,195 B (-3,276 B), internal free 151,931 -> 148,615 B (min 148,615),
+  PSRAM free 27,376,540 -> 27,376,532 B (one transient 26,849,044 B dip that
+  recovered; `psram_min=26,077,000` unchanged), FPS timer 21–24 (avg 22.4),
+  spectrum/FFT task CPU 1.15–1.38% with `stack_free=3132` B constant, and the
+  control session stayed on its single boot WSS connection with 0 starts,
+  closes or reconnects, 124 `device.heartbeat_ack` frames and 0 protocol
+  errors. **Residual finding (strict no-new-underrun criterion not met):**
+  `underruns` grew 1 -> 3 at uptime 667.5 s and 1819.2 s. Each followed a slow
+  monotonic ring drain over ~15–19 min (~0.1–0.25% delivery deficit on the live
+  stream/network side); the existing player hysteresis refilled 262,144 bytes
+  and playback resumed within ~1.1 s. Plain tab switching added no underruns.
+  This is a pre-existing audio/stream-pacing sensitivity, not a dashboard/tab
+  regression; recommend a separate audio/stream-pacing follow-up before
+  calling the audio soak strictly clean.
+- **Screenshots (final build):**
+
+![DASH-09 Radio playing](dash09-radio-playing.png)
+
+![DASH-09 Weather live unavailable](dash09-weather-live.png)
+
+![DASH-09 PC live unavailable](dash09-pc-live.png)
+
+![DASH-09 Home live unavailable](dash09-home-live.png)
+
+![DASH-09 Weather fresh fixture](dash09-weather-fresh.png)
+
+![DASH-09 Weather offline fixture](dash09-weather-offline.png)
+
+![DASH-09 Weather max fixture](dash09-weather-max.png)
+
+![DASH-09 PC full fixture](dash09-pc-full.png)
+
+![DASH-09 PC offline fixture](dash09-pc-offline.png)
+
+![DASH-09 PC max fixture](dash09-pc-max.png)
+
+![DASH-09 Home mixed fixture](dash09-home-mixed.png)
+
+![DASH-09 Home offline fixture](dash09-home-offline.png)
+
+![DASH-09 Home max fixture](dash09-home-max.png)
+
+## DASH-09 follow-up: station name display and PCM-tap pacing - 2026-12-19
+
+- **Station name (root cause and fix):** RockServer `station.play_stream` carries
+  the catalog display name in the nested RS-9 `station.name` presentation object
+  (`StationPresentation`: `{"name": "...", "icon_url": null}`). Production
+  already includes RS-9 (`509ea0c` is an ancestor of E10 `6d6cd06`), but the
+  ESP32 parser in `src/device_control/player.rs` only looked for legacy flat
+  `station_name`/`display_name`/`title` fields and ignored `station.name`. The
+  catalog-browse path masked the bug because it cached names from the loaded
+  page; the DASH-09 `CMD:UI:STATIONID` path had no catalog page cached, so
+  `resolve_station_name()` fell back to the Radio Browser id
+  (`rb-71e6...`) shown in Now Playing, the mini-player and the ticker. The
+  parser now extracts bounded nested `station.name` (1..128 chars, malformed
+  hints ignored rather than failing playback), keeps bounded legacy flat
+  aliases, and caches the name on PlayStream before playback starts. No server
+  or OpenAPI change was needed. Board check (COM6, volume 0%): the same
+  `CMD:UI:STATIONID:rb-71e6e2bc-7143-4e06-9e6c-61aebe046966` shows
+  `RadCap - Black Death Metal` in Now Playing, mini-player and ticker
+  (`dash09-followup-radio-name.png`). Unit and contract tests cover the nested
+  presentation, legacy aliases and empty/oversized rejection.
+- **PCM underruns (root cause and fix):** reproduced on the same AAC 44.1 kHz
+  320 kbps stream (transcoded to 48 kHz stereo PCM). Baseline on the old build
+  showed the feeder delivering realtime audio (steady windows 43.06 fps,
+  ~192.0 KB/s) and the I2S sink consuming ~191.97 KB/s, while the speaker PCM
+  ring drained monotonically at ~264 B/s (0.14% of realtime; e.g. metrics
+  `ring` 277,128 -> 261,252 bytes over 60 s) with `zero_reads` advancing
+  ~48/s. Root cause was in `components/rock_source/rock_source.c`: the PCM
+  speaker-tap token bucket refilled integer bytes with
+  `elapsed_us * 192000 / 1000000` on every `rock_source_read()` call; the RX
+  loop polls rapidly (several tiny grants per 10 ms tick), so per-call
+  integer truncation discarded ~0.15% of the media-clock credit. That slowly
+  emptied the PCM jitter buffer until the TX task hit underrun; hysteresis
+  refilled 262,144 bytes and resumed, but the same leak drained it again.
+  The fix accumulates credit in fixed point (`bytes * 1e6`, clamped to the 1 s
+  burst, bounded delta for long RX flow-control pauses) and consumes exact
+  bytes; playback behavior, ring sizes, preroll and memory are unchanged.
+  Hardware baseline also observed one ~1.8 s upstream/network delivery stall
+  (feeder window 5,783 ms with 172 frames, then a catch-up burst) that the
+  old 128 KiB buffer could not absorb; it is an external jitter event, not the
+  pacing leak. **Repeat soak on the fixed build (30 minutes, 60 samples at
+  30 s, 1,775.8 s span from uptime 76.8 s to 1,852.8 s):** `underruns` stayed
+  at the pre-soak counter `1 -> 1` (the single pre-existing counter was already
+  present before soak attach during the immediately preceding initial
+  `CMD:VIEW:NP` screenshot capture; no new underrun, stall or `PCM ring
+  underrun` log occurred during the soak), `decode_errors=0`, `reconnects=0`,
+  `playback=2` / `ui view=NP` / volume 0% in every sample, tasks 26, RSSI
+  -43 dBm, heap 27,556,343 -> 27,557,543 B (+1,200 B), internal free
+  152,103-153,795 B, 117 heartbeat ACKs, and no reset/panic/watchdog/protocol
+  error. The PCM ring stayed in 242,536-244,840 B (243,644 -> 242,852 B,
+  slope **-0.45 B/s** over 29.6 min versus **-264 B/s** on the old build);
+  PCM delivered 192,012.5 B/s matching feeder output 192,012.3 B/s across
+  355 5-second windows (43.069 fps average, 43.0-43.9 fps range, no slow
+  window). No server change was required.
+- **Build identifier (follow-up tree):** ESP-IDF v6.1 `build/rock_esp32.bin`
+  is `0x2d9ab0` bytes (2,988,720 bytes), SHA-256
+  `4DB1353175ED09686B0D7246214E73E66C8576E2B405FF83D739F99193140724`;
+  smallest app slot (`0x7f0000`) has `0x516550` bytes (64%) free. App-only
+  flash to COM6 at `0x20000` verified the hash and preserved NVS/OTA; volume
+  was lowered safely via `CMD:UI:VOL-` to 0% before any playback (no VOL+).
+- **Automated checks (follow-up):** `cargo test --offline --target
+  x86_64-pc-windows-msvc` passed 45 unit tests (new
+  `parses_station_presentation_name_hint`) and 25 device-control contract
+  tests (extended `station_play_stream_command_parsing_and_boundaries` with the
+  nested `station` presentation fixture); `git diff --check` clean. ESP-IDF
+  6.1 `ninja -C build -j 4` rebuilt the changed C/Rust modules successfully.
+  `cargo fmt --check` retains only the pre-existing drift in untouched Rust
+  files. Server-side: no code/contract changes in this follow-up (deployment
+  preparation checklist added in `C:\repos\rockserver\docs\dash-release-checklist.md`).
+
+![DASH-09 follow-up station name](dash09-followup-radio-name.png)
+
 ## DASH-03 dashboard data client and cache
 
 - **Transport choice:** the ESP32 subscribes over the existing authenticated
